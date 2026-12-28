@@ -20,7 +20,7 @@ GUID in braces, as the wizard of Inno Setup makes them.
 param(
     # Pictures of the real windows go there.
     [string]$Shots,
-    # Blood 0.0.24, when it is not in the PATH.
+    # Blood 0.0.25, when it is not in the PATH.
     [string]$Blood = 'blood'
 )
 

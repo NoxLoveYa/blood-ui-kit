@@ -1,6 +1,6 @@
 # blood-ui-kit
 
-One look and one set of widgets for desktop apps in [Blood](https://github.com/anomalyco/blood) 0.0.24: warm neutrals, no
+One look and one set of widgets for desktop apps in [Blood](https://github.com/anomalyco/blood) 0.0.25: warm neutrals, no
 accent colour, dark and light. It comes with the window frame, the theme, short messages, a tray icon, start with the
 system, one instance per session, and an installer.
 
@@ -17,12 +17,12 @@ pixel, the same keys, the same installer. `docs/DESIGN.md` ends with what differ
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the kit is built, and how to write a screen with it. |
 | [docs/INSTALLER.md](docs/INSTALLER.md) | A setup for an app of your own. |
 
-Blood is young: 0.0.24 calls itself pre-alpha, and Windows on x86-64 experimental. The kit is made and tried with exactly
+Blood is young: 0.0.25 calls itself pre-alpha, and Windows on x86-64 experimental. The kit is made and tried with exactly
 that version on Windows 11. [macOS and Linux](#macos-and-linux) come second.
 
 ## What you need
 
-- [Blood 0.0.24](https://github.com/anomalyco/blood/releases/tag/v0.0.24) for Windows x86-64, with what its install page
+- [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25) for Windows x86-64, with what its install page
   asks for: Clang and the Build Tools of Visual Studio with a Windows SDK.
 - For the installer: [Inno Setup 6](https://jrsoftware.org/isdl.php).
 
@@ -164,7 +164,7 @@ instead of hiding where nobody finds it. A program outside Windows has no icon i
 inside and gives it to the tray and with `window_icon` to its window.
 
 `sh tools/unix.sh` fetches Blood if it is missing, then checks, tests and builds. Linux needs what
-[Blood asks for](https://github.com/anomalyco/blood/blob/v0.0.24/pkg/ui/README.md), above all `wgpu-native` v29; the
+[Blood asks for](https://github.com/anomalyco/blood/blob/v0.0.25/pkg/ui/README.md), above all `wgpu-native` v29; the
 workflow shows each step.
 Known limit: the menu Windows opens for the window (right click on the bar) and the tray menu stay light, also in dark mode.
 

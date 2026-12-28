@@ -21,7 +21,7 @@ param(
     [string]$Icon,
     [string]$Out = "$PSScriptRoot\..\out\setup",
     [string]$Iscc,
-    # Blood 0.0.24, when it is not in the PATH.
+    # Blood 0.0.25, when it is not in the PATH.
     [string]$Blood = 'blood',
     # Signs the file at $args[0], for example { signtool sign /fd sha256 $args[0] }.
     [scriptblock]$Sign

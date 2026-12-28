@@ -1,18 +1,18 @@
 #!/bin/sh
-# Checks, tests and builds the kit on macOS or Linux. Blood 0.0.24 is taken from the PATH, or fetched into out/blood.
+# Checks, tests and builds the kit on macOS or Linux. Blood 0.0.25 is taken from the PATH, or fetched into out/blood.
 #   tools/unix.sh [words of `blood`]      without words: everything
 set -e
 cd "$(dirname "$0")/.."
 if ! command -v blood >/dev/null 2>&1; then
     case "$(uname -s)-$(uname -m)" in
-        Darwin-arm64) name=blood-0.0.24-macos-arm64.tar.gz ;;
-        Linux-x86_64) name=blood-0.0.24-linux-x86_64.tar.gz ;;
-        Linux-aarch64) name=blood-0.0.24-linux-arm64.tar.gz ;;
-        *) echo "no Blood 0.0.24 for this machine"; exit 1 ;;
+        Darwin-arm64) name=blood-0.0.25-macos-arm64.tar.gz ;;
+        Linux-x86_64) name=blood-0.0.25-linux-x86_64.tar.gz ;;
+        Linux-aarch64) name=blood-0.0.25-linux-arm64.tar.gz ;;
+        *) echo "no Blood 0.0.25 for this machine"; exit 1 ;;
     esac
     if [ ! -d out/blood ]; then
         mkdir -p out/fetch
-        site=https://github.com/anomalyco/blood/releases/download/v0.0.24
+        site=https://github.com/anomalyco/blood/releases/download/v0.0.25
         curl -fsSL -o "out/fetch/$name" "$site/$name"
         curl -fsSL -o out/fetch/SHA256SUMS.txt "$site/SHA256SUMS.txt"
         (cd out/fetch && grep " \*\{0,1\}$name\$" SHA256SUMS.txt > one.txt && test -s one.txt && if command -v sha256sum >/dev/null; then sha256sum -c one.txt; else shasum -a 256 -c one.txt; fi)
