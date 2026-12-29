@@ -12,6 +12,7 @@ fn states(dir: str, only: str) needs { ui.WindowHost, buk.Host, std.sys.Env, std
         if only == "" || only == "rows" { list_states(dir, theme, dark)? }
         if only == "" || only == "colours" { colour_states(dir, theme, dark)? }
     }
+    if only == "" || only == "terminal" { for i in 1i64..5 { terminal_states(dir, i)? } }
     if only != "" && only != "window" { return }
     let x = open_studio(1100.0, 700.0, true, false, .App)?
     place(mut x, 1)
@@ -26,6 +27,33 @@ fn states(dir: str, only: str) needs { ui.WindowHost, buk.Host, std.sys.Env, std
     place(mut x, 3)
     x.click(1029.0, 381.0)
     x.shot(dir, "dialog")
+    x.close()
+}
+
+/// What the pointer and the keys do to the parts of a terminal.
+priv fn terminal_states(dir: str, i: i64) needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let theme = THEMES[i.to_u64()].lower()
+    let x = terminal_studio(1214.0, 720.0, i, 5)?
+    let r = x.at("4 Git Bash")
+    x.point(r.x + 20.0, r.y + 10.0)
+    x.shot(dir, "terminal-tab-$theme")
+    x.point(400.0, 72.0)
+    x.shot(dir, "terminal-head-$theme")
+    x.point(400.0, 666.0)
+    x.back()
+    x.shot(dir, "terminal-ring-$theme")
+    x.s.set("over", 1)
+    x.changed()
+    x.point(100.0, 600.0)
+    x.key(.Tab)
+    x.key(.Tab)
+    x.shot(dir, "terminal-key-$theme")
+    x.s.set("over", 2)
+    x.changed()
+    x.key(.Tab)
+    x.key(.Down)
+    x.point(600.0, 270.0)
+    x.shot(dir, "terminal-row-$theme")
     x.close()
 }
 

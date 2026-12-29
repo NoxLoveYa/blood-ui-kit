@@ -40,7 +40,7 @@ fn button_sends<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.B
     let side: f32 = if square { (h - 18.0) / 2.0 } else if quiet { 10.0 } else if low { 13.0 } else { 18.0 }
     let lit = lit(mut v, key, !b.disabled, b.open)
     let (rest, over) = match b.kind {
-        .Main => (t.ink, t.page.mix_srgb(t.ink, 0.86))
+        .Main => (t.main, t.page.mix_srgb(t.main, 0.86))
         .Quiet => {
             let to = match b.on { .Page => t.tone, .Sheet => t.tone_2, .Pop => t.pop_tone }
             (to.with_alpha(0.0), to)
@@ -50,13 +50,13 @@ fn button_sends<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, b: buk.B
     // A main button fades by its colours: through a thin fill its text would be gone.
     let gone = b.disabled && b.kind is .Main
     let ink = match b.kind {
-        .Main => if gone { t.page.mix_srgb(t.ink, 0.45).mix_srgb(t.on_ink, 0.45) } else { t.on_ink }
+        .Main => if gone { t.page.mix_srgb(t.main, 0.45).mix_srgb(t.on_main, 0.45) } else { t.on_main }
         .Quiet => if b.strong { t.ink } else { t.soft.mix_srgb(t.ink, lit) }
         .Plain => t.ink
     }
     let radius: f32 = if low { buk.RADIUS_CONTROL } else { buk.RADIUS_CARD }
     let style = v.style(ui.Style {
-        bg: .Some(if gone { t.page.mix_srgb(t.ink, 0.45) } else { rest.mix_srgb(over, lit) })
+        bg: .Some(if gone { t.page.mix_srgb(t.main, 0.45) } else { rest.mix_srgb(over, lit) })
         radius
         opacity: if b.disabled && !gone { k.t.dim(0.45) } else { 1.0 }
     })

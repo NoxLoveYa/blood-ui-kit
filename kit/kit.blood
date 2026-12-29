@@ -112,12 +112,19 @@ pub linear struct Kit<M> {
     /// `turn` comes at least this often, in milliseconds, for a level or another thing that moves by itself. 0 is once a
     /// second. An app sets it back to 0 when the thing is not in view, or `shown` is false.
     pub turn_every: u64 = 0
+    /// Set in `turn`, it comes again at once, for that one time: more waits to be read than one turn should take.
+    pub at_once: bool = false
+    /// The window is drawn again after every `turn`, as that may have changed anything. With this it is not: `turn` calls
+    /// `redraw` when it did. For an app whose turns come many times a second.
+    pub calm: bool = false
+    /// How many pictures the window has shown.
+    pub frames: u64 = 0
     closing: bool = false
     /// The theme is that of the system.
     follows: bool = false
     looked: u64 = 0
     /// The theme the app asks for.
-    dark: Option<bool> = .None
+    look: Option<buk.Theme> = .None
     /// Reduced motion, as the app asks for it and as the system last said.
     still: bool = false
     system_still: bool = false
@@ -126,6 +133,8 @@ pub linear struct Kit<M> {
     pub texts: buk.Texts = buk.Texts {}
     /// Where the bar has its controls, as the system was told.
     holes: Vec<f32> = []
+    /// How high the bar is: more than `BAR` when its tabs need a second row.
+    bar_high: std.sync.Mutex<f32>
     /// What is open, what `draw` says is in it, its first control, and the row under the pointer or the focus.
     open: Option<buk.Open> = .None
     held: std.sync.Mutex<Option<buk.Held<M>>>
@@ -177,6 +186,8 @@ pub linear struct Kit<M> {
     lists: std.sync.Mutex<Map<ui.Id, buk.ListWas>>
     row_wish: Option<(str, i64)> = .None
     row_at: std.sync.Mutex<Option<buk.Slide>>
+    /// The row each chooser brought into view last.
+    followed: std.sync.Mutex<Map<ui.Id, i64>>
     /// The menu of a row that comes into view first.
     menu_wish: Option<(ui.Id, u8)> = .None
     /// The list the focus is in: that takes it when the row with it goes.
@@ -218,6 +229,7 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         stops: Map.new<ui.Id, ui.Id>()
         places: Map.new<ui.Id, i64>()
         moves: std.sync.Mutex.new(false)
+        bar_high: std.sync.Mutex.new(buk.BAR)
         held: std.sync.Mutex.new(Option<buk.Held<M>>.None)
         first: std.sync.Mutex.new(ui.NO_KEY)
         row_now: std.sync.Mutex.new(-1i64)
@@ -234,6 +246,7 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         part: std.sync.Mutex.new(Option<(ui.Id, ui.Rect)>.None)
         lists: std.sync.Mutex.new(Map.new<ui.Id, buk.ListWas>())
         row_at: std.sync.Mutex.new(Option<buk.Slide>.None)
+        followed: std.sync.Mutex.new(Map.new<ui.Id, i64>())
         sorted: std.sync.Mutex.new(Map.new<ui.Id, buk.Sorted>())
         pictures: std.sync.Mutex.new(buk.Pictures { fitted: Map.new<u64, buk.Fitted>(), drawn: Map.new<u64, buk.Drawn>() })
         late: std.sync.Mutex.new(Vec.new<M>())
@@ -248,10 +261,11 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
 }
 
 pub fn Kit.close<M>(move k: buk.Kit<M>) {
-    let buk.Kit { notes, moves, held, typed, clip, paste, at_caret, sizes, areas, part, first, row_now, asked_now, docked, lists, row_at, screen_now, start, sorted, dyes, open_wish, close_wish, hue_wish, late, pictures, .. } = move k
+    let buk.Kit { notes, moves, bar_high, held, typed, clip, paste, at_caret, sizes, areas, part, first, row_now, asked_now, docked, lists, row_at, followed, screen_now, start, sorted, dyes, open_wish, close_wish, hue_wish, late, pictures, .. } = move k
     let _ = std.sync.Mutex.into_inner(move notes)
     let _ = std.sync.Mutex.into_inner(move held)
     let _ = std.sync.Mutex.into_inner(move moves)
+    let _ = std.sync.Mutex.into_inner(move bar_high)
     let _ = std.sync.Mutex.into_inner(move asked_now)
     let _ = std.sync.Mutex.into_inner(move docked)
     let _ = std.sync.Mutex.into_inner(move screen_now)
@@ -265,6 +279,7 @@ pub fn Kit.close<M>(move k: buk.Kit<M>) {
     let _ = std.sync.Mutex.into_inner(move pictures)
     let _ = std.sync.Mutex.into_inner(move lists)
     let _ = std.sync.Mutex.into_inner(move row_at)
+    let _ = std.sync.Mutex.into_inner(move followed)
     let _ = std.sync.Mutex.into_inner(move first)
     let _ = std.sync.Mutex.into_inner(move row_now)
     let _ = std.sync.Mutex.into_inner(move typed)
@@ -317,10 +332,16 @@ pub fn Kit.close_asked<M>(mut k: buk.Kit<M>) -> bool {
 }
 
 /// Makes the window dark or light, whatever the system says, from the next frame.
-pub fn Kit.want_dark<M>(mut k: buk.Kit<M>, dark: bool) {
+pub fn Kit.want_dark<M>(mut k: buk.Kit<M>, dark: bool) { k.want_theme(if dark { dark_theme() } else { light_theme() }) }
+
+/// Gives the window this theme, one of the kit or of the app, from the next frame.
+pub fn Kit.want_theme<M>(mut k: buk.Kit<M>, theme: buk.Theme) {
     k.follows = false
-    k.dark = .Some(dark)
+    k.look = .Some(theme)
 }
+
+/// Draws the window again: something changed that no message of the app told of.
+pub fn Kit.redraw<M>(mut k: buk.Kit<M>) { k.stale = true }
 
 /// Reduces the motion for a switch of the app, also when the system does not ask for it. With false the system decides alone.
 pub fn Kit.want_still<M>(mut k: buk.Kit<M>, still: bool) {

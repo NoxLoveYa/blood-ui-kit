@@ -12,6 +12,8 @@ pub struct Look {
     fixed: bool = false
     /// None: as the system says, and again when that changes.
     dark: Option<bool> = .None
+    /// A theme of the kit or of the app instead: it stays, whatever the system says.
+    theme: Option<buk.Theme> = .None
     /// It opens without showing, for an app that starts in the tray.
     hidden: bool = false
     texts: buk.Texts = buk.Texts {}
@@ -35,13 +37,28 @@ pub fn run<S, M: std.Clone + std.Storable + std.Portable>(
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) -> bool needs { ui.WindowHost, buk.Host, buk.Frame, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    run_hearing(move look, mut s, start, { mut _s, mut _k, mut _w, move _e => false }, turn, draw, update)?
+}
+
+/// `run` for an app that wants the events of the system themselves, as `Kit.run_hearing` says.
+@inline
+pub fn run_hearing<S, M: std.Clone + std.Storable + std.Portable>(
+    move look: buk.Look,
+    mut s: S,
+    start: |mut S, mut buk.Kit<M>, mut ui.Window| -> (),
+    heard: |mut S, mut buk.Kit<M>, mut ui.Window, move ui.engine.HostEvent| -> bool from { heard },
+    turn: |mut S, mut buk.Kit<M>, mut ui.Window, mut ui.Cmds<buk.Msg<M>>| -> () from { turn },
+    draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) -> bool needs { ui.WindowHost, buk.Host, buk.Frame, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let windows = std.os.target_os() == 2
     let files = buk.font_files()?
     let (width, height) = if look.fixed { (SMALL_WIDTH, SMALL_HEIGHT) } else { (look.width, look.height) }
     let (min_w_pt, min_h_pt) = if look.fixed { (SMALL_WIDTH, SMALL_HEIGHT) } else { (look.min_width, look.min_height) }
     buk.Host.frame_of_system()
     let (sys_dark, still) = system_looks()
-    let dark = look.dark ?? sys_dark
+    let own = look.theme ?? (if look.dark ?? sys_dark { dark_theme() } else { light_theme() })
+    let dark = own.dark
     let theme: ui.tokens.Theme = if dark { .Dark } else { .Light }
     // On macOS this makes the title bar as high as the bar of the kit: its buttons stand in the middle, and all of it drags.
     let sh = ui.Window.open(width, height, look.title, theme, .Standard { unified_toolbar: windows || std.os.target_os() == 1, start_hidden: true, min_w_pt, min_h_pt })
@@ -55,7 +72,8 @@ pub fn run<S, M: std.Clone + std.Storable + std.Portable>(
     }
     let k = buk.Kit.new<M>(dark, still, width, height)
     defer k.close()
-    k.follows = look.dark is .None
+    k.t = buk.Tokens.of(own, still, width, height)
+    k.follows = look.dark is .None && look.theme is .None
     k.framed = windows
     k.fixed = look.fixed
     k.texts = look.texts.clone()
@@ -63,6 +81,6 @@ pub fn run<S, M: std.Clone + std.Storable + std.Portable>(
     let w = ui.Scene.open<buk.Msg<M>>(4096, width, height)
     start(mut s, mut k, mut sh)
     if !look.hidden { sh.set_visible(true) }
-    k.run(mut sh, mut w, mut s, turn, draw, update)
+    k.run_hearing(mut sh, mut w, mut s, heard, turn, draw, update)
     true
 }

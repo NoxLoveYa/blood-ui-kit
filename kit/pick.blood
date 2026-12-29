@@ -137,9 +137,9 @@ priv fn pick_check<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, on: bool, groun
     let t = k.t
     let there = v.spring("check-on", if on { 1.0 } else { 0.0 }, buk.FAST)
     let rest = (match ground { .Page => t.page, .Sheet => t.sheet, .Pop => t.pop }).mix_srgb(t.soft, 0.32)
-    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(t.ink, there)), radius: 5.0 })
+    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(t.main, there)), radius: 5.0 })
     v.row("check", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center, style }) { mut v =>
-        if on { icon(mut v, "icon", .Check, 14.0, t.on_ink, .Box) }
+        if on { icon(mut v, "icon", .Check, 14.0, t.on_main, .Box) }
     }
 }
 

@@ -121,7 +121,7 @@ test "a setting is changed with the keys" {
         x.key(.Right)
         x.key(.Enter)
         assert x.s.theme == 1
-        assert x.k.dark == .Some(false)
+        assert x.k.t.theme == buk.light_theme()
         x.close()
     }
 }

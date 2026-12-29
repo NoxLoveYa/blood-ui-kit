@@ -31,6 +31,9 @@ enum Do {
     Side { i: i64 }
     NoSides
     Dyes { which: u64, d: buk.Dyed }
+    /// The sample of a terminal: a line of its key sheet, a row of its chooser.
+    TermKey { i: i64 }
+    TermTheme { i: i64 }
 }
 
 struct State {
@@ -59,6 +62,11 @@ struct State {
     sides: Vec<buk.Pick> = []
     colours: Vec<Vec<u32>> = []
     dyeable: bool = true
+    /// The bar leads to the sample of a terminal and to every theme. The pictures and tests of the other places are from
+    /// before that and go without.
+    full: bool = false
+    /// How high the tabs of the sample make the bar.
+    bar_high: f32 = buk.BAR
 }
 
 fn State.new() -> State {
@@ -86,11 +94,16 @@ fn State.flag(s: State, key: str, first: bool) -> bool { s.flags.get_cloned(key)
 fn State.choice(s: State, key: str, first: i64) -> i64 { s.chosen.get_cloned(key) ?? first }
 
 fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    if s.place == TERMINAL {
+        terminal_sample(s, k, mut v)
+        return
+    }
     let app = v.open_col("app", ui.Box { h: .Fill })
     // The small window has no room for the places.
-    let places: [str] = if k.t.small { [] } else { ["Widgets", "Stage", "Page", "Settings", "Text", "Lists"] }
+    let places: [str] = if k.t.small { [] } else if s.full { ["Widgets", "Stage", "Page", "Settings", "Text", "Lists", "Terminal"] } else { ["Widgets", "Stage", "Page", "Settings", "Text", "Lists"] }
     buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, places, { i => .Place { i } }) { mut v =>
-        buk.button(k, mut v, "theme", buk.Button { text: if k.t.dark { "Light" } else { "Dark" }, kind: .Quiet }, .Theme { i: if k.t.dark { 1 } else { 2 } })
+        let next: i64 = if s.full { next_theme(k.t.theme) } else if k.t.dark { 1 } else { 2 }
+        buk.button(k, mut v, "theme", buk.Button { text: THEMES[next.to_u64()].clone(), kind: .Quiet }, .Theme { i: next })
     }
     if s.notices > 0 { sample_notices(s, k, mut v) }
     match s.place {
@@ -146,7 +159,7 @@ fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<
         .Place { i } => { s.place = i }
         .Theme { i } => {
             s.theme = i
-            if i == 0 { k.follow_system() } else { k.want_dark(i == 2) }
+            if i == 0 { k.follow_system() } else { k.want_theme(theme_at(i)) }
         }
         .Type { key, text } => { let _ = s.texts.insert(key, move text) }
         .Told { key, text, say } => {
@@ -203,6 +216,13 @@ fn update(mut s: State, mut k: buk.Kit<Do>, move m: Do, mut _c: ui.Cmds<buk.Msg<
         .Side { i } => { s.sides[i.to_u64()].checked = !s.sides[i.to_u64()].checked }
         .NoSides => { s.sides = sides(false) }
         .Dyes { which, d } => s.dye(mut k, which, d)
+        .TermKey { i } => s.term_key(mut k, i)
+        .TermTheme { i } => {
+            s.say(mut k, "pick$i")
+            s.set("over", 0)
+            s.theme = THEME_ROWS[i.to_u64()]
+            k.want_theme(theme_at(s.theme))
+        }
     }
 }
 
@@ -279,9 +299,10 @@ pub fn main() -> u8 {
             return try { std.sys.Stdio.write_out("${if dark { "dark" } else { "light" }} ${if still { "still" } else { "moving" }}\n")?; 0 } catch { std.sys.IoError { .. } => 1 }
         }
         let s = State.new()
+        s.full = true
         let fixed = a.len() > 0 && a[0] == "--small"
         let ok = try {
-            buk.run(buk.Look { title: "Gallery", fixed }, mut s, { mut s, mut k, mut _w => dress(mut s, mut k) }, { mut _s, mut _k, mut _w, mut _c => () }, draw, update)?
+            buk.run(buk.Look { title: "Gallery", fixed, min_width: 420.0, min_height: 320.0 }, mut s, { mut s, mut k, mut _w => dress(mut s, mut k) }, { mut s, mut k, mut w, mut _c => measure_tabs(mut s, mut k, w) }, draw, update)?
         } catch { std.sys.IoError { .. } => false }
         if !ok { return 1 }
     }

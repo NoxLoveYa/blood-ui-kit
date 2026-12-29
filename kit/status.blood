@@ -1,0 +1,61 @@
+/// The line at the bottom of a window that says where the user is.
+namespace buk
+
+/// Height of the status bar.
+pub const STATUS: f32 = 36.0
+
+/// The words of the status bar. `key` and `text` are the button at its end: a key cap and a word.
+pub struct Status {
+    label: str = ""
+    hint: str = ""
+    /// Something unusual holds, said by `label`.
+    lit: bool = false
+    key: str = ""
+    text: str = ""
+}
+
+/// Where the user is, what can be done there, and one button. When it is narrow the hint gives way first, then the label.
+pub fn status_bar<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Status, move picked: M) {
+    let t = k.t
+    let on = v.spring("$key-on", if s.lit { 1.0 } else { 0.0 }, buk.FAST)
+    let g = v.open_row(key, ui.Box { h: .Fixed { pt: buk.STATUS }, gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) })
+    let wide = k.size_of(v.last_id(), ui.Size { w: k.size.w, h: buk.STATUS }).w
+    let button = if s.key == "" && s.text == "" { 0.0 } else { status_button_wide(mut v, s) }
+    v.row("words", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        if s.label != "" {
+            // The fill of a lit one has its place always, so the words stand still.
+            let label = std.f32.ceil(v.measure_text(s.label, buk.font(.Title, buk.TEXT_BODY))) + 24.0
+            let style = v.style(ui.Style { bg: .Some(t.main.with_alpha(0.0).mix_srgb(t.main, on)), radius: buk.RADIUS_CONTROL })
+            let w = std.num.max(0.0, std.num.min(label, wide - button - 36.0))
+            v.row("label", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 }, align: .Center, style, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                words_cut(mut v, "text", s.label, .Title, buk.TEXT_BODY, t.ink.mix_srgb(t.on_main, on))
+            }
+        }
+        words_cut(mut v, "hint", s.hint, .Text, buk.TEXT_SMALL, t.soft)
+    }
+    v.describe_live_polite()
+    if button > 0.0 { status_button(k, mut v, s, button, move picked) }
+    v.end(move g)
+}
+
+priv fn cap_wide<M>(mut v: ui.View<buk.Msg<M>>, text: str) -> f32 {
+    if text == "" { 0.0 } else { std.num.max(24.0, std.f32.ceil(v.measure_text(text, buk.font(.Strong, buk.TEXT_LABEL))) + 14.0) }
+}
+
+priv fn status_button_wide<M>(mut v: ui.View<buk.Msg<M>>, s: buk.Status) -> f32 {
+    let w = cap_wide(mut v, s.key) + 14.0
+    if s.text == "" { w - 10.0 } else { w + std.f32.ceil(v.measure_text(s.text, buk.font(.Strong, buk.TEXT_SMALL))) + if s.key == "" { 0.0 } else { 8.0 } }
+}
+
+priv fn status_button<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, s: buk.Status, w: f32, move picked: M) {
+    let t = k.t
+    let lit = lit(mut v, "button", true, false)
+    let style = v.style(ui.Style { bg: .Some(t.tone.with_alpha(0.0).mix_srgb(t.tone, lit)), pressed_bg: .Some(t.tone_2), radius: buk.RADIUS_CONTROL })
+    // The cap stands as far inside at its left as above and below.
+    let box = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 28.0 }, gap: 8.0, align: .Center, style, pad: ui.Insets { left: if s.key == "" { 7.0 } else { 2.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }
+    let name = if s.key == "" { s.text.clone() } else if s.text == "" { s.key.clone() } else { "${s.text}, ${s.key}" }
+    control(k, mut v, "button", name, box, buk.Ways { ring_offset: 0.0 }, move picked) { mut v =>
+        if s.key != "" { cap(mut v, "cap", s.key, t.tone.mix_srgb(t.tone_2, lit), t.ink) }
+        if s.text != "" { words(mut v, "text", s.text, .Strong, buk.TEXT_SMALL, t.soft.mix_srgb(t.ink, lit)) }
+    }
+}

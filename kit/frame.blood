@@ -158,7 +158,7 @@ fn frame_start(sh: ui.Window, fixed: bool) needs { buk.Frame } {
 }
 
 /// Tells the system where the bar is not to be dragged: at its controls. These are all that Tab could reach there.
-fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk.Frame } {
+fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, high: f32, mut last: Vec<f32>) needs { buk.Frame } {
     if std.os.target_os() != 2 { return }
     let h = Frame.hwnd(sh.host_handle())
     if h == 0 { return }
@@ -166,7 +166,7 @@ fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk
     for i in 0..w.routing.displayed.tabs.len() {
         let id = ui.Id { bits: w.routing.displayed.tabs[i].owner.key }
         if w.rect_of(id) is .Some(r) {
-            if r.y < buk.BAR && r.w > 0.0 && holes.len() < 1024 {
+            if r.y < high && r.w > 0.0 && holes.len() < 1024 {
                 holes.push(r.x)
                 holes.push(r.y)
                 holes.push(r.w)
@@ -174,8 +174,11 @@ fn frame_holes<M>(sh: ui.Window, w: ui.Scene<M>, mut last: Vec<f32>) needs { buk
             }
         }
     }
+    let count = (holes.len() / 4).to_u32()
+    // The height comes last, so that a change of it alone counts too.
+    holes.push(high)
     if holes == last { return }
-    let _ = Frame.titlebar(h, buk.BAR, 5, holes, (holes.len() / 4).to_u32())
+    let _ = Frame.titlebar(h, high, 5, holes, count)
     last = move holes
 }
 

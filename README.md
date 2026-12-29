@@ -1,7 +1,7 @@
 # blood-ui-kit
 
-One look and one set of widgets for desktop apps in [Blood](https://github.com/anomalyco/blood) 0.0.24: warm neutrals, no
-accent colour, dark and light. It comes with the window frame, the theme, short messages, a tray icon, start with the
+One look and one set of widgets for desktop apps in [Blood](https://github.com/anomalyco/blood) 0.0.24: warm neutrals,
+dark and light, a wine-red Matte, and themes of your own. It comes with the window frame, the theme, short messages, a tray icon, start with the
 system, one instance per session, and an installer.
 
 It is [native-ui-kit](https://github.com/NoxLoveYa/native-ui-kit) 2.5.1 written again in Blood: the same screens to about a
@@ -107,16 +107,30 @@ pub fn main() -> u8 {
 
 | Kind | Names |
 |---|---|
-| Window and screens | `run`, `Look`, `bar`, `notices`, `screen`, `head`, `head_menu`, `stage`, `side`, `side_group`, `dock`, `page_body`, `filter_row`, `columns` |
+| Window and screens | `run`, `run_hearing`, `Look`, `bar`, `notices`, `screen`, `head`, `head_menu`, `stage`, `side`, `side_group`, `dock`, `page_body`, `filter_row`, `columns` |
 | Text and icons | `h1`, `h2`, `h3`, `group_title`, `body`, `soft`, `label`, `words`, `paragraph`, `link`, `icon`, `Icon` |
 | Controls | `button`, `segments`, `chips`, `toggle_chips`, `switch`, `slider`, `slider_row`, `field`, `search`, `menu_button` |
 | Text, secrets and keys | `text_box`, `read_text`, `secret`, `key_cap`, `key_field` |
 | Lists and choices | `list`, `pick_list`, `pick_button`, `choice_cards`, `colour_field` |
+| Tabs and tiles | `tab_bar`, `tab_bar_height`, `Standing`, `tile`, `tile_inside`, `tile_fold`, `status_bar`, `key_sheet`, `chooser` |
 | Settings | `setting_group`, `setting` |
 | Cards | `card`, `large_card`, `card_grid`, `picture_view`, `picture_ring`, `badge`, `menu_area`, `context_menu` |
 | State and messages | `progress`, `mark_row`, `mark_pill`, `band`, `empty`, `dialog`, `Kit.toast`, `Kit.error`, `Kit.show_lasting` |
 | For controls of an app | `control`, `focus_ring`, `lit`, `scroll`, `tip_card` |
-| Values | `k.t` (`Tokens`), `Texts` |
+| Values | `k.t` (`Tokens`), `Theme`, `Texts` |
+
+## Themes
+
+A window follows the system between Dark and Light. An app can choose, at the start with `Look.theme` or later with `k.want_theme`:
+
+```
+buk.Look { title: "My app", theme: .Some(buk.matte_theme()) }
+k.want_theme(buk.light_theme())
+k.follow_system()
+```
+
+There are `dark_theme()`, `light_theme()` and `matte_theme()`. A `buk.Theme` of your own is a struct with every colour, and all
+widgets use it. [docs/DESIGN.md](docs/DESIGN.md#2-tokens) has the table and an example; the gallery shows that one as "Harbour".
 
 ## Tests
 

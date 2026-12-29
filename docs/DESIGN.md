@@ -10,7 +10,9 @@ apply at 900x600.
 
 ## 1. Principles
 
-1. **What the app shows is the colour.** Everything around it is warm neutral: no accent colour, no borders, no glow.
+1. **What the app shows is the colour.** Everything around it is quiet: one family of grounds, no borders, no glow. Dark and
+   Light are warm neutral and have no accent colour. Matte, or a theme of an app, may have one: it is for the main button and for
+   what is chosen or on, and for nothing else.
 2. **One stage, one dock.** The thing a screen is about has the same place on every screen that shows it. Only the dock below
    changes.
 3. **A click never loses work.** What can be undone is done at once, with Undo in the message. Only what can't be undone asks.
@@ -22,16 +24,47 @@ apply at 900x600.
 All values are in `kit/tokens.blood`: colours and sizes that depend on the window in `k.t`, the others as constants. An app
 uses them and has no colour or text size of its own beside them.
 
-| Token | Dark | Light | Use |
-|---|---|---|---|
-| `page` | `#171614` | `#f1eee9` | window |
-| `sheet` | `#201e1c` | `#faf8f5` | dock with settings, ground of a picture |
-| `tone` / `tone_2` | `#2b2926` / `#3a3733` | `#e9e5de` / `#d8d3ca` | control at rest / under the pointer |
-| `lifted` / `lifted_2` | `#3a3733` / `#484540` | `#ffffff` / `#f4f1ec` | card that lies on `tone` / under the pointer |
-| `ink` / `on_ink` | `#f6f3ee` / `#171614` | `#1d1b19` / `#faf8f5` | text, main button, chosen state / text on it |
-| `soft` | `#bdb7af` | `#534d46` | second-level text |
-| `pop` / `pop_tone` | `#2b2926` / `#3a3733` | `#ffffff` / `#f0ede8` | menus and dialogs / control on them |
-| `veil` | `#0a0908` 62 % | `#28221a` 38 % | behind a dialog |
+| Token | Dark | Light | Matte | Use |
+|---|---|---|---|---|
+| `page` | `#171614` | `#f1eee9` | `#3a171b` | window |
+| `sheet` | `#201e1c` | `#faf8f5` | `#1a1110` | dock with settings, ground of a picture, tile |
+| `tone` / `tone_2` | `#2b2926` / `#3a3733` | `#e9e5de` / `#d8d3ca` | `#552228` / `#6b2c33` | control at rest / under the pointer |
+| `lifted` / `lifted_2` | `#3a3733` / `#484540` | `#ffffff` / `#f4f1ec` | `#6b2c33` / `#7d353d` | card that lies on `tone` / under the pointer |
+| `ink` / `on_ink` | `#f6f3ee` / `#171614` | `#1d1b19` / `#faf8f5` | `#ffe9e4` / `#1a1110` | text, messages, tooltips, rings / text on that fill |
+| `soft` | `#bdb7af` | `#534d46` | `#d6c5bc` | second-level text |
+| `main` / `on_main` | as `ink` / `on_ink` | as `ink` / `on_ink` | `#c42232` / `#ffffff` | main button, chosen or on / what stands on it |
+| `warn` / `on_warn` | `#f4b942` / `#171614` | `#805300` / `#ffffff` | `#f4b942` / `#1a1110` | waits for the user / text on that fill |
+| `wrong` | `#ff8a80` | `#b3261e` | `#ff8a80` | went wrong, or ended |
+| `pop` / `pop_tone` | `#2b2926` / `#3a3733` | `#ffffff` / `#f0ede8` | `#46131a` / `#5e1c25` | menus and dialogs / control on them |
+| `veil` | `#0a0908` 62 % | `#28221a` 38 % | `#100606` 62 % | behind a dialog |
+
+`warn` and `wrong` are for text, dots and rings, always beside words that say the same. Where section 4 says "`ink` fill" of
+something chosen, on or main, the fill is `main`; in Dark and Light that is the same colour.
+
+**Themes of an app.** A `buk.Theme` is a struct with every colour of the table. An app starts with it (`Look.theme`) or changes to it
+at any time (`k.want_theme`). All fields are given, so no colour of another theme is left over:
+
+```
+fn harbour_theme() -> buk.Theme {
+    buk.Theme {
+        dark: true
+        page: buk.rgb(0x12202c), sheet: buk.rgb(0x0b151d), tone: buk.rgb(0x1f3547), tone_2: buk.rgb(0x2b475d)
+        lifted: buk.rgb(0x2b475d), lifted_2: buk.rgb(0x385a74), pop: buk.rgb(0x1a2e3e), pop_tone: buk.rgb(0x29445a)
+        veil: ui.Color.from_rgb(0x050b10, 0.82), shadow: 0.5
+        ink: buk.rgb(0xe8f2f8), on_ink: buk.rgb(0x0b151d), soft: buk.rgb(0xabc0ce), edge: ui.Color.from_rgb(0xe8f2f8, 0.2)
+        main: buk.rgb(0x63c4ea), on_main: buk.rgb(0x0b151d)
+        warn: buk.rgb(0xf2c14e), on_warn: buk.rgb(0x0b151d), wrong: buk.rgb(0xff938a)
+    }
+}
+
+k.want_theme(harbour_theme())
+```
+
+- `dark` says whether the text is light: hovers and the frame of the window follow it.
+- `ink`, `soft`, `warn` and `wrong` need 4.5:1 on `page`, `sheet` and `tone`; `ink` and `soft` also on `pop` and `pop_tone`; `on_main` on
+  `main`, `on_ink` on `ink`, `on_warn` on `warn`.
+- `main` needs 3:1 on `sheet`, where it is a ring.
+- `buk.dark_theme()` and its like give a theme to begin with: `let t = buk.dark_theme()`, then set the fields that differ.
 
 | Type | Function | Size | Weight | Tracking | Use |
 |---|---|---|---|---|---|
@@ -46,7 +79,8 @@ uses them and has no colour or text size of its own beside them.
 - Font: Hanken Grotesk (SIL OFL 1.1), embedded. Numbers that change have a fixed width.
 - Radii: 8 small control, 12 button and small card, 14 menu and message, 18 large picture, sheet and dialog.
 - Space: gutter 40 (narrow 32); 8 between controls, 14 between small cards, 20 between large ones.
-- Shadow: only menus and dialogs. The only line around a thing is a faint inner edge on swatches (`edge`).
+- Shadow: only menus, dialogs, the key sheet and the chooser. Two things have a line around them: swatches a faint inner edge
+  (`edge`), and a tile a ring of 2 px that says how it stands.
 - Focus: a 2 px ring of `ink`, 3 px off the control, inside it in menus. It shows only after a key was used.
 - Disabled is 45 % opacity on single items. The reason is in the tooltip.
 
@@ -58,6 +92,8 @@ dialog fades in, 280 ms (`SLOW`) when a dock rises 16 px or a progress bar grows
 | Part | 1100x700 | 900x600 | Content |
 |---|---|---|---|
 | `bar` | 52 | 52 | name of the app, places; right: buttons of the app, window buttons 44 wide |
+| `tab_bar` | 52, and 36 for each further line of tabs | the same | in place of `bar`: tabs, "+", window buttons |
+| `status_bar` | 36 | 36 | the last line of the window |
 | `notices` | 56 each | 56 each | bands under the bar; the screen begins below them |
 | `head` | 80 (96 on pages) | 64 (80) | h1 and sub-line left, actions right |
 | Stage | what is left: 372 high | 312 high | the app's own |
@@ -120,6 +156,12 @@ dialog fades in, 280 ms (`SLOW`) when a dock rises 16 px or a progress bar grows
 | `choice_cards` | 2 to 4 columns, 200 wide or more, pad 16, r 12, 14 apart | `tone`, hover `tone-2`. Chosen: the ring of a `card` and a check beside the title |
 | `pick_list` | rows 38, box 18 r 5; search 40, foot 32 | box checked = `ink` fill with a check, else `soft` at 32 % |
 | `pick_button` | a `button`, at most 280 wide; its list 300, r 14, pad 10 | says what is chosen: "English, French and 3 more" |
+| `tab_bar` | tabs 32 high, pad 12, r 8, 4 apart, 10 from the left; dot 8 | current: `tone` fill, 600; with an accent colour `main` fill. Hover: half of `tone`. See below |
+| `tile` | head 36, r 12; body 16 off the sides, 12 off the bottom | `sheet`; ring 2 px inside its edge: `main` when `lit`, else `warn` or a dim `wrong`. See below |
+| `tile_fold` | 36 high | a tile in one line, all of it a button: name, then the note |
+| `status_bar` | 36 high, label 600, button at the right | `lit`: the label on a `main` fill |
+| `key_sheet` | 10 off the sides, at most 1240 wide, 8 above the status bar; rows 34, r 18, pad 12 | 1 to 4 columns, filled one after the other. A click on a line is its key |
+| `chooser` | at most 520 wide, rows 42, r 18, pad 12; in the middle | current row `pop_tone` and 600, hover half of that |
 | `colour_field` | swatches 52 high (`low`: 46), 48 to 180 wide, r 12; on several rows 40 high, r 8; its editor 264, r 14, pad 12 | hover 14 % `sheet`; open: an `ink` bar 4 high below it. See below |
 
 **Text of several lines.** `text_box` keeps spaces and line breaks. Enter breaks the line, also in a dialog, and Tab leaves. The
@@ -192,6 +234,25 @@ the circle of hues and opens it. A swatch is dragged to its place; an `ink` bar 
 colour can't be removed, and the tooltip of the button says why. Grey and black keep the hue they had. A code is #FF8800, FF8800 or
 #F80, in any case. A wrong one changes nothing: an icon and a note over the hues say so, and nothing moves.
 
+**Tabs** (`tab_bar`) are for things that are open side by side, as many as the user likes; places of an app stay in `bar`. All tabs
+are in view: they wrap, and the first line ends before the window buttons. `tab_bar_height` tells how high that makes the bar, before
+the frame, so that an app can lay out what is under it. A tab wider than its line is cut and has a tooltip. Without `add` there is no "+".
+
+**How a thing stands** (`Standing`) is the same on a tab and a tile. `Waits` has its words in `warn`. `Ended` has them in `wrong`,
+and its dot is a ring. The app says it in words too, in the name of the tab or the note of the tile.
+
+**Tiles** (`tile`) hold something that lives: a shell, a log, a picture that moves. The body is exactly at `tile_inside`, at whole px
+when the tile is, without opacity or a transform, so an app may draw into it by itself. The head is a button when it has
+a message. `lit` is where the input goes, and goes before `Waits` and `Ended`. A folded tile shows the last thing that happened as its note.
+
+**The status bar** says where the user is (`label`) and what helps next (`hint`). In a narrow window the hint is cut first, then the
+label; the button stays whole.
+
+**Overlays for the keys.** `key_sheet` shows every key there is, `chooser` a short list to pick from. The page stays in sight: no veil, and
+only the card itself keeps clicks off it. The app decides when they are drawn, takes the keys, and closes them. They do not take the
+focus, but Tab reaches them. Both scroll in a low window. A new `current` of a chooser comes into view; the wheel is left alone.
+A disabled row is dim but for its tag, which says why. A choice that must be answered is a `dialog`.
+
 **Messages.** One at a time: 5 s, 8 s with a button. An error about lost work stays until it is closed. One message waits
 behind the one on screen; a message without a button never takes the place of a waiting one that has one. An error may have
 a button too, "Try again"; a newer error replaces it, button and all.
@@ -220,6 +281,8 @@ a button too, "Try again"; a newer error replaces it, button and all.
 | Arrows, Page Up/Down, Home, End | shades of a colour | 1 %, with Shift 10 %; brightness by 10 %; pale, full |
 | Down, Up | search of a pick list, its first row | into the list, back to the search |
 | Home, End | cards, menus, slider | the first, the last; the ends of the line |
+| Left, Right, Home, End | tabs | move; Enter opens. They are one Tab stop, the "+" is the next |
+| Up, Down, Home, End | chooser | move, past what is disabled |
 | Enter, Space | card, button, row of a menu | use it |
 | Enter | dialog, also in its field | the main button |
 | Enter | text box | a new line |
@@ -237,6 +300,7 @@ a button too, "Try again"; a newer error replaces it, button and all.
   their value as words. Messages and bands are polite live regions, errors assertive.
 - A long list and a pick list are one Tab stop with the role of a list; their rows are list items, with a check in a pick list.
   Choice cards are radio buttons.
+- Tabs and the rows of a chooser are radio buttons, the current one checked. The words of a status bar are a polite live region.
 - The swatches of a colour field and its plus are one Tab stop: a group of buttons. The swatches have names ("Colour 2 of
   3"), the code follows. The shades and the hue are sliders.
 - Text has a contrast of at least 4.5:1 on every surface. Targets are at least 28 high; a `link`, which stands in a line of text, is 24.
@@ -248,6 +312,8 @@ fades under a sheet of its own colour, and a dock only rises. A bar of an unknow
 only while the work runs.
 
 ## 8. What differs from native-ui-kit
+
+Matte, themes of an app, tabs, tiles, the status bar, the key sheet and the chooser are of this kit; the original has none of them.
 
 Compared picture by picture with the pictures of native-ui-kit 2.5.1, every screen is the same to about a pixel, but for the
 smoothing of letters, which another engine draws.

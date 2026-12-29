@@ -37,14 +37,19 @@ pub fn bar<M>(
     v.end(move own)
     if k.framed {
         v.spacer("before-window", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
-        pane(k, mut v, "minimise", k.texts.minimise, .Minimise, .Minimise)
-        if !k.fixed {
-            let (name, icon): (str, buk.Icon) = if k.maximised { (k.texts.restore.clone(), .Restore) } else { (k.texts.maximise.clone(), .Maximise) }
-            pane(k, mut v, "maximise", name, icon, .Toggle)
-        }
-        pane(k, mut v, "close", k.texts.close, .Close, .Close)
+        panes(k, mut v, buk.BAR)
     }
     v.end(move g)
+}
+
+/// The buttons of the window, `high` points high; their icons stand in the middle of `BAR` all the same.
+fn panes<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, high: f32) {
+    pane(k, mut v, "minimise", k.texts.minimise, .Minimise, .Minimise, high)
+    if !k.fixed {
+        let (name, icon): (str, buk.Icon) = if k.maximised { (k.texts.restore.clone(), .Restore) } else { (k.texts.maximise.clone(), .Maximise) }
+        pane(k, mut v, "maximise", name, icon, .Toggle, high)
+    }
+    pane(k, mut v, "close", k.texts.close, .Close, .Close, high)
 }
 
 priv fn place<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: u64, text: str, here: bool, move msg: M) {
@@ -61,10 +66,11 @@ priv fn place<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: u64, text: str, h
     v.describe_radio(here)
 }
 
-priv fn pane<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, name: str, glyph: buk.Icon, what: buk.Pane) {
+priv fn pane<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, name: str, glyph: buk.Icon, what: buk.Pane, high: f32) {
     let lit = lit(mut v, key, true, false)
     let style = v.style(ui.Style { bg: .Some(k.t.tone.with_alpha(0.0).mix_srgb(k.t.tone, lit)), pressed_bg: .Some(k.t.tone_2) })
-    let g = v.open_row(key, ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: buk.BAR }, align: .Center, justify: .Center, style, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } })
+    let over = buk.BAR - 1.0 - high
+    let g = v.open_row(key, ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style, pad: ui.Insets { left: 0.0, top: std.num.max(0.0, over), right: 0.0, bottom: std.num.max(0.0, 0.0 - over) } })
     let id = v.last_id()
     v.on_click(.Kit(.Pane { what }))
     v.describe_click_label(name)

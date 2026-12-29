@@ -1,0 +1,205 @@
+/// A window with tabs, tiles, a status bar, a key sheet and a chooser, as a terminal has them, and the themes.
+namespace gallery
+
+const TERMINAL: i64 = 6
+
+/// The themes by the numbers of `Do.Theme`; 0 is that of the system.
+const THEMES: [str; 5] = ["System", "Light", "Dark", "Matte", "Harbour"]
+
+/// A theme of an app: every colour there is, given to `Kit.want_theme` or `Look.theme`. Deep water, and sky for what is
+/// chosen.
+fn harbour_theme() -> buk.Theme {
+    buk.Theme {
+        dark: true
+        page: buk.rgb(0x12202c), sheet: buk.rgb(0x0b151d), tone: buk.rgb(0x1f3547), tone_2: buk.rgb(0x2b475d)
+        lifted: buk.rgb(0x2b475d), lifted_2: buk.rgb(0x385a74), pop: buk.rgb(0x1a2e3e), pop_tone: buk.rgb(0x29445a)
+        veil: ui.Color.from_rgb(0x050b10, 0.82), shadow: 0.5
+        ink: buk.rgb(0xe8f2f8), on_ink: buk.rgb(0x0b151d), soft: buk.rgb(0xabc0ce), edge: ui.Color.from_rgb(0xe8f2f8, 0.2)
+        main: buk.rgb(0x63c4ea), on_main: buk.rgb(0x0b151d), warn: buk.rgb(0xf2c14e), on_warn: buk.rgb(0x0b151d), wrong: buk.rgb(0xff938a)
+    }
+}
+
+fn theme_at(i: i64) -> buk.Theme {
+    match i {
+        1 => buk.light_theme()
+        3 => buk.matte_theme()
+        4 => harbour_theme()
+        _ => buk.dark_theme()
+    }
+}
+
+/// The button of the bar goes round those of the kit.
+fn next_theme(now: buk.Theme) -> i64 { if now == buk.dark_theme() { 1 } else if now == buk.light_theme() { 3 } else { 2 } }
+
+/// A shell of the sample, with the last line it wrote. The app says in words how it stands.
+struct Shell { name: str, dir: str, dot: u32, standing: buk.Standing = .Calm, last: str }
+
+fn shell_at(i: u64) -> Shell {
+    match i % 9 {
+        0 => Shell { name: "PowerShell", dir: "C:\\dev\\harbour", dot: 0x7fb0ff, last: "PS C:\\dev\\harbour>" }
+        1 => Shell { name: "Ubuntu", dir: "~/api", dot: 0xf4b942, standing: .Waits, last: "Use 8081 instead? [y/n]" }
+        2 => Shell { name: "Command Prompt", dir: "C:\\dev\\notes", dot: 0xc9bcb2, standing: .Ended, last: "Enter closes it. r starts it again." }
+        3 => Shell { name: "Git Bash", dir: "~/harbour", dot: 0x4fc6a4, last: "14:31:22 200 GET  /sessions/4  2 ms" }
+        4 => Shell { name: "Nushell", dir: "C:\\dev", dot: 0xc79bf5, last: "C:\\dev>" }
+        5 => Shell { name: "Build", dir: "~/harbour/build", dot: 0x7fb0ff, last: "pass tiles stay inside the window" }
+        6 => Shell { name: "Logs", dir: "/var/log", dot: 0xf4b942, last: "14:31:20 201 POST /sessions 11 ms" }
+        7 => Shell { name: "Notes", dir: "~/notes", dot: 0xc9bcb2, last: "- write the install page" }
+        _ => Shell { name: "Server", dir: "/srv/www", dot: 0x4fc6a4, last: "ready on port 8080" }
+    }
+}
+
+fn Shell.colour(p: Shell) -> Option<ui.Color> { .Some(buk.rgb(p.dot)) }
+
+fn State.shells(s: State) -> i64 { s.choice("tabs", 4) }
+fn State.shell(s: State) -> i64 { std.num.min(s.choice("tab", 0), s.shells() - 1) }
+fn State.set(mut s: State, key: str, i: i64) { let _ = s.chosen.insert(key.clone(), i) }
+
+fn State.tab_list(s: State) -> Vec<buk.Tab> {
+    let out = Vec.new<buk.Tab>()
+    for i in 0..s.shells() {
+        let p = shell_at(i.to_u64())
+        let said = match p.standing { .Calm => "", .Waits => " waiting", .Ended => " ended" }
+        out.push(buk.Tab { text: "${i + 1} ${p.name}$said", dot: p.colour(), standing: p.standing })
+    }
+    out
+}
+
+fn State.tab_look(s: State) -> buk.TabBar { buk.TabBar { name: "Shells", current: s.shell(), add: "Open a shell" } }
+
+/// In every turn of the loop: `draw` can't measure, and what is under the bar needs its height.
+fn measure_tabs(mut s: State, mut k: buk.Kit<Do>, sh: ui.Window) needs { ui.WindowHost } {
+    if s.place != TERMINAL { return }
+    let high = buk.tab_bar_height(k, sh, s.tab_look(), s.tab_list())
+    if high != s.bar_high {
+        s.bar_high = high
+        k.redraw()
+    }
+}
+
+const TERM_KEYS: [(str, str); 16] = [
+    ("c", "open a shell"), ("s", "pick a theme"), ("x", "close a shell"), ("q", "back to the gallery"), ("1-9", "go to a shell"), ("n", "next shell")
+    ("p", "previous shell"), ("\u{2190}\u{2191}\u{2193}\u{2192}", "shell beside"), ("z", "show only this one"), ("b", "type into every shell"), ("PgUp", "scroll back")
+    ("PgDn", "scroll forward"), ("Ctrl+B", "send Ctrl+B"), ("t", "next theme"), ("r", "start it again"), ("?", "help")
+]
+
+/// What the chooser has in its rows; the fifth is not there.
+const THEME_ROWS: [i64; 5] = [2, 1, 3, 4, 0]
+
+fn State.term_key(mut s: State, mut k: buk.Kit<Do>, i: i64) {
+    s.say(mut k, "key$i")
+    let n = s.shells()
+    s.set("over", 0)
+    match i {
+        0 => s.set("tabs", std.num.min(9i64, n + 1))
+        1 => s.set("over", 2)
+        2 => s.set("tabs", std.num.max(1i64, n - 1))
+        3 => { s.place = 0 }
+        5 => s.set("tab", (s.shell() + 1) % n)
+        6 => s.set("tab", (s.shell() + n - 1) % n)
+        9 => { let _ = s.flags.insert("every", !s.flag("every", false)) }
+        13 => {
+            s.theme = next_theme(k.t.theme)
+            k.want_theme(theme_at(s.theme))
+        }
+        _ => ()
+    }
+}
+
+/// The bar, the tiles and the status bar under each other, then what lies over them.
+fn terminal_sample(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let over = s.choice("over", 0)
+    let now = s.shell()
+    let app = v.open_col("app", ui.Box { h: .Fill })
+    buk.tab_bar(k, mut v, s.tab_look(), s.tab_list(), { i => .Choose { key: "tab", i, say: "tab$i" } }, .Choose { key: "tabs", i: std.num.min(9i64, s.shells() + 1), say: "add" })
+    let back: Do = if over > 0 { .Choose { key: "over", i: 0, say: "" } } else { .Place { i: 0 } }
+    buk.screen(k, mut v, "terminal", buk.Screen { escape: .Some(move back), fades: false }) { mut v => terminal_tiles(s, k, mut v) }
+    let p = shell_at(now.to_u64())
+    let every = s.flag("every", false)
+    buk.status_bar(k, mut v, "status", buk.Status {
+        label: if over == 1 { "Press a key" } else if over == 2 { "Pick a theme" } else if every { "Typing into every shell" } else { p.name.clone() }
+        hint: if over > 0 { "Esc goes back to typing" } else if every { "Ctrl+B b ends that" } else { "Ubuntu is waiting for an answer. Ctrl+B 2 goes there" }
+        lit: every && over == 0, key: "Ctrl+B", text: "Keys"
+    }, .Choose { key: "over", i: if over == 1 { 0 } else { 1 }, say: "keys" })
+    v.end(move app)
+    if over == 1 {
+        let lines = Vec.new<buk.KeyLine>()
+        for i in 0u64..16 { lines.push(buk.KeyLine { key: TERM_KEYS[i].0.clone(), text: TERM_KEYS[i].1.clone() }) }
+        buk.key_sheet(k, mut v, "keys", "What the keys do", lines, { i => .TermKey { i } })
+    }
+    if over == 2 {
+        let rows = Vec.new<buk.ChooserRow>()
+        let current: i64 = -1
+        for i in 0u64..5 {
+            let there = THEME_ROWS[i] > 0
+            let theme = theme_at(THEME_ROWS[i])
+            if there && theme == k.t.theme { current = i.to_i64() }
+            rows.push(buk.ChooserRow {
+                text: if there { THEMES[THEME_ROWS[i].to_u64()].clone() } else { "Paper" }, code: if i < 3 { "buk.${THEME_CODES[i]}" } else if there { "harbour_theme()" } else { "paper_theme()" }
+                tag: if i == 0 { "default" } else if there { "" } else { "not installed" }, key: "${i + 1}", dot: .Some(buk.rgb(THEME_DOTS[i])), disabled: !there
+            })
+        }
+        buk.chooser(k, mut v, "themes", buk.Chooser {
+            title: "Pick a theme", current: s.choice("themed", current), code: .Some(mono(13.0))
+            foot: [buk.KeyLine { key: "\u{2191}\u{2193}", text: "choose" }, buk.KeyLine { key: "Enter", text: "use it" }, buk.KeyLine { key: "Esc", text: "cancel" }]
+        }, rows, { i => .TermTheme { i } })
+    }
+}
+
+priv const THEME_DOTS: [u32; 5] = [0x7d7468, 0xd9b98a, 0xc42232, 0x4fb3da, 0xa79c8c]
+priv const THEME_CODES: [str; 3] = ["dark_theme()", "light_theme()", "matte_theme()"]
+
+fn mono(size: f32) -> ui.Font { ui.Font { face: ui.FACE_MONO, size_pt: size, explicit_face: true } }
+
+/// The space between the tiles, and to the edges of the window.
+priv const APART: f32 = 8.0
+priv const EDGE: f32 = 10.0
+
+/// The current shell is the large tile. The next two stand beside it, the rest is folded under them; a narrow window folds
+/// all the others that fit.
+priv fn terminal_tiles(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let n = s.shells()
+    let now = s.shell()
+    let w = k.size.w - 2.0 * EDGE
+    let h = std.num.max(0.0, k.size.h - s.bar_high - buk.STATUS)
+    let others = Vec.new<i64>()
+    for i in 0..n { if i != now { others.push(i) } }
+    let beside: u64 = if w < 700.0 { 0 } else { std.num.min(2u64, others.len()) }
+    let room = std.num.max(0.0, std.f32.floor((h - 150.0) / (buk.TILE_FOLD + APART))).to_u64()
+    let folded = std.num.min(others.len() - beside, room)
+    let high = h - folded.to_f32() * (buk.TILE_FOLD + APART)
+    v.col("tiles", ui.Box { h: .Fill, gap: APART, pad: ui.Insets.xy(EDGE, 0.0) }) { mut v =>
+        v.row("open", ui.Box { gap: APART }) { mut v =>
+            let left = if beside == 0 { w } else { std.f32.floor(w * 0.6) }
+            shell_tile(s, k, mut v, now, true, ui.Size { w: left, h: high })
+            if beside > 0 {
+                let each = std.f32.floor((high - (beside - 1).to_f32() * APART) / beside.to_f32())
+                v.col("side", ui.Box { gap: APART }) { mut v =>
+                    for i in 0..beside { shell_tile(s, k, mut v, others[i], false, ui.Size { w: w - left - APART, h: if i + 1 == beside { high - i.to_f32() * (each + APART) } else { each } }) }
+                }
+            }
+        }
+        for i in beside..beside + folded {
+            let at = others[i]
+            let p = shell_at(at.to_u64())
+            buk.tile_fold(k, mut v, "fold$at", buk.Tile { title: "${at + 1} ${p.name}", note: p.last.clone(), note_font: .Some(mono(13.0)), dot: p.colour(), standing: p.standing }, .Choose { key: "tab", i: at, say: "tab$at" })
+        }
+    }
+}
+
+priv fn shell_tile(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, i: i64, lit: bool, size: ui.Size) {
+    let p = shell_at(i.to_u64())
+    let note = match p.standing { .Calm => p.dir.clone(), .Waits => "is waiting for an answer", .Ended => "ended with code 1" }
+    let t = buk.Tile { title: p.name.clone(), note: move note, dot: p.colour(), standing: p.standing, lit: lit || s.flag("every", false) }
+    buk.tile(k, mut v, "tile$i", t, size, .Some(.Choose { key: "tab", i, say: "tab$i" })) { mut v =>
+        let ink = v.style(ui.Style { color: .Some(k.t.ink), font: mono(14.0) })
+        let soft = v.style(ui.Style { color: .Some(k.t.soft), font: mono(14.0) })
+        v.col("text", ui.Box {}) { mut v =>
+            for n in 0u64..6 { v.text_box("l$n", SHELL_LINES[n], .Fill, .Fixed { pt: 20.0 }, if n == 0 || n == 5 { ink } else { soft }) }
+            v.text_box("last", p.last, .Fill, .Fixed { pt: 20.0 }, ink)
+        }
+    }
+}
+
+priv const SHELL_LINES: [str; 6] = [
+    "> git diff --stat", " layout.blood       | 14 +++++++++-----", " layout_tests.blood |  6 ++++++", " 2 files changed, 15 insertions(+), 5 deletions(-)", "", "> blood test layout_tests.blood"
+]

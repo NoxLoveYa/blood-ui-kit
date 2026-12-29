@@ -54,9 +54,9 @@ priv fn item<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: u64, c: buk.Choice
     let lead: f32 = if c.mark is .None { 0.0 } else { 23.0 }
     let inner = if only_icon { 18.0 } else { lead + v.measure_text(c.text, buk.font(.Title, a.size)) }
     let w = std.num.max(a.least, std.f32.ceil(inner) + 2.0 * a.pad)
-    let ink = t.soft.mix_srgb(t.ink, lit).mix_srgb(t.on_ink, on)
+    let ink = t.soft.mix_srgb(t.ink, lit).mix_srgb(t.on_main, on)
     let style = v.style(ui.Style {
-        bg: .Some(a.rest.mix_srgb(a.over, lit).mix_srgb(t.ink, on))
+        bg: .Some(a.rest.mix_srgb(a.over, lit).mix_srgb(t.main, on))
         radius: a.radius
         opacity: if c.disabled { k.t.dim(0.45) } else { 1.0 }
     })
@@ -187,8 +187,8 @@ fn switch_draw<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Sw
     let on = v.spring("$key-on", if s.checked { 1.0 } else { 0.0 }, buk.FAST)
     let at = v.spring("$key-at", if s.checked { 19.0 } else { 3.0 }, buk.NORMAL)
     let dim = v.style(ui.Style { opacity: if s.disabled { k.t.dim(0.45) } else { 1.0 } })
-    let track = v.style(ui.Style { bg: .Some(t.tone_2.mix_srgb(t.ink, on)), radius: 11.0 })
-    let knob = v.style(ui.Style { bg: .Some(t.soft.mix_srgb(t.on_ink, on)), radius: 8.0 })
+    let track = v.style(ui.Style { bg: .Some(t.tone_2.mix_srgb(t.main, on)), radius: 11.0 })
+    let knob = v.style(ui.Style { bg: .Some(t.soft.mix_srgb(t.on_main, on)), radius: 8.0 })
     let name = if s.name != "" { s.name } else { s.text }
     let box = ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, gap: 10.0, align: .Center, style: dim }
     control(k, mut v, key, name, box, buk.Ways { tip: s.tip.clone(), enabled: !s.disabled }, move msg) { mut v =>

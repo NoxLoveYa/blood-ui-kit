@@ -1,0 +1,123 @@
+/// Tiles: titled surfaces side by side, for things that live in them: a shell, a log, a preview.
+namespace buk
+
+/// Height of a folded tile.
+pub const TILE_FOLD: f32 = 36.0
+
+/// The head of a tile, and the space beside and under its body. Multiples of 4: whole pixels at 125 and 150 percent too.
+priv const TILE_HEAD: f32 = 36.0
+priv const TILE_SIDE: f32 = 16.0
+priv const TILE_FOOT: f32 = 12.0
+
+pub struct Tile {
+    title: str = ""
+    /// Beside the title, cut with dots. With a `standing` that is not calm it says that in words, in its colour.
+    note: str = ""
+    note_font: Option<ui.Font> = .None
+    dot: Option<ui.Color> = .None
+    standing: buk.Standing = .Calm
+    /// It has the user's attention: the input goes there. Its ring goes before that of `standing`.
+    lit: bool = false
+}
+
+/// Where the body is in a tile at `outer`. Pure; `tile` draws its body exactly there. Its left edge is that of the dot in
+/// the head, so the body needs no space of its own.
+pub fn tile_inside(outer: ui.Rect) -> ui.Rect {
+    ui.Rect {
+        x: outer.x + TILE_SIDE, y: outer.y + TILE_HEAD
+        w: std.num.max(0.0, outer.w - 2.0 * TILE_SIDE), h: std.num.max(0.0, outer.h - TILE_HEAD - TILE_FOOT)
+    }
+}
+
+/// A tile of `size`. `picked`: the message of a click on its head; none: the head is no control. The body is clipped, and
+/// nothing moves or fades it: it may be text on a grid of pixels.
+@inline
+pub fn tile<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, t: buk.Tile, size: ui.Size, move picked: Option<M>, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let (g, place, inner) = tile_open(k, mut v, key, t, size, move picked)
+    body(mut v)
+    v.end(move inner)
+    v.end(move place)
+    v.end(move g)
+}
+
+fn tile_open<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, t: buk.Tile, size: ui.Size, move picked: Option<M>) -> (ui.Group, ui.Group, ui.Group) {
+    let on = v.spring("$key-lit", if t.lit { 1.0 } else { 0.0 }, buk.FAST)
+    let style = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_CARD })
+    let g = v.open_stack(key, ui.Box { w: .Fixed { pt: size.w }, h: .Fixed { pt: size.h }, style })
+    tile_ring(k, mut v, t.standing, on, size.w, size.h)
+    tile_head(k, mut v, t, size.w, on, move picked)
+    let r = tile_inside(ui.Rect { x: 0.0, y: 0.0, w: size.w, h: size.h })
+    let place = v.open_stack("place", ui.Box { w: .Fixed { pt: r.x + r.w }, h: .Fixed { pt: r.y + r.h }, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
+    let clip = v.style(ui.Style { clip_children: true })
+    let inner = v.open_stack("body", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, style: clip })
+    (move g, move place, move inner)
+}
+
+/// The ring says where the input goes, or else that the tile waits. What has ended is quieter: nobody has to hurry.
+priv fn tile_ring<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, s: buk.Standing, on: f32, w: f32, h: f32) {
+    if on <= 0.0 && s is .Calm { return }
+    let rest = match s { .Calm => k.t.sheet, .Waits => k.t.warn, .Ended => k.t.sheet.mix_srgb(k.t.wrong, 0.5) }
+    let _ = v.paint_rect(ui.PaintRect {
+        at: ui.Rect { x: 0.0, y: 0.0, w, h }, fill: ui.Color.clear()
+        radius: buk.RADIUS_CARD, border_w: 2.0, border_color: rest.mix_srgb(k.t.main, on)
+    })
+}
+
+/// The fill under the pointer stands 4 inside the tile.
+priv fn tile_head<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, t: buk.Tile, wide: f32, on: f32, move picked: Option<M>) {
+    let place = v.open_col("top", ui.Box { h: .Fixed { pt: TILE_HEAD }, pad: ui.Insets { left: 4.0, top: 4.0, right: 4.0, bottom: 0.0 } })
+    let name = tile_name(t)
+    let lit = if picked is .Some(_) { lit(mut v, "head", true, false) } else { 0.0 }
+    let style = v.style(ui.Style { bg: .Some(k.t.tone.with_alpha(0.0).mix_srgb(k.t.tone, lit)), radius: buk.RADIUS_CONTROL })
+    let box = ui.Box { h: .Fill, gap: 8.0, align: .Center, style, pad: ui.Insets.xy(TILE_SIDE - 4.0, 0.0) }
+    let room = wide - 2.0 * TILE_SIDE
+    let ink = k.t.soft.mix_srgb(k.t.ink, std.num.max(on, lit))
+    if move picked is .Some(msg) {
+        let cut = tile_wide(mut v, t) > room + 0.5
+        control(k, mut v, "head", name, box, buk.Ways { tip: if cut { name.clone() } else { "" }, ring_offset: -2.0 }, move msg) { mut v => tile_words(k, mut v, t, room, 0.0, ink) }
+    } else {
+        v.row("head", box) { mut v => tile_words(k, mut v, t, room, 0.0, ink) }
+        v.describe_click_label(name)
+    }
+    v.end(move place)
+}
+
+priv fn tile_name(t: buk.Tile) -> str { if t.note == "" { t.title.clone() } else { "${t.title}. ${t.note}" } }
+
+/// How wide its words are when nothing is cut.
+priv fn tile_wide<M>(mut v: ui.View<buk.Msg<M>>, t: buk.Tile) -> f32 {
+    let w = std.f32.ceil(v.measure_text(t.title, buk.font(.Title, buk.TEXT_BODY))) + if t.dot is .Some(_) { DOT_SIZE + 8.0 } else { 0.0 }
+    if t.note == "" { return w }
+    w + 8.0 + std.f32.ceil(v.measure_text(t.note, t.note_font ?? buk.font(.Text, buk.TEXT_SMALL)))
+}
+
+/// The dot, the title and the note in `room`; the note gives way first. `least` is the width the title has at least.
+priv fn tile_words<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, t: buk.Tile, room: f32, least: f32, ink: ui.Color) {
+    state_dot(mut v, "dot", t.dot, t.standing)
+    let left = std.num.max(0.0, room - if t.dot is .Some(_) { DOT_SIZE + 8.0 } else { 0.0 })
+    let title = std.num.min(left, std.num.max(least, std.f32.ceil(v.measure_text(t.title, buk.font(.Title, buk.TEXT_BODY)))))
+    v.row("title", ui.Box { w: .Fixed { pt: title } }) { mut v => words_cut(mut v, "text", t.title, .Title, buk.TEXT_BODY, ink) }
+    // Less than three letters say nothing.
+    if t.note != "" && left - title > 36.0 {
+        let font = t.note_font ?? buk.font(.Text, buk.TEXT_SMALL)
+        let s = v.style(ui.Style { color: .Some(standing_ink(k.t, t.standing, k.t.soft)), font })
+        v.text_box("note", t.note, .Fill, .Fixed { pt: std.num.max(line(buk.TEXT_SMALL), line(font.size_pt)) }, s)
+    }
+}
+
+/// A tile there is no room for: one line, all of it a button. Its note is the last thing that happened in it.
+pub fn tile_fold<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, t: buk.Tile, move picked: M) {
+    let id = v.scope_id().child(key)
+    let lit = lit(mut v, key, true, false)
+    let on = v.spring("$key-lit", if t.lit { 1.0 } else { 0.0 }, buk.FAST)
+    let style = v.style(ui.Style { bg: .Some(k.t.sheet.mix_srgb(k.t.tone, lit)), radius: buk.RADIUS_CARD })
+    let box = ui.Box { h: .Fixed { pt: TILE_FOLD }, gap: 8.0, align: .Center, style, pad: ui.Insets.xy(TILE_SIDE, 0.0) }
+    let size = k.size_of(id, ui.Size { w: k.size.w, h: TILE_FOLD })
+    let room = size.w - 2.0 * TILE_SIDE
+    let name = tile_name(t)
+    control(k, mut v, key, name, box, buk.Ways { tip: if tile_wide(mut v, t) > room + 0.5 { name.clone() } else { "" }, radius: buk.RADIUS_CARD, ring_offset: -2.0 }, move picked) { mut v =>
+        tile_ring(k, mut v, t.standing, on, size.w, TILE_FOLD)
+        // The notes of folded tiles under each other begin at one place.
+        tile_words(k, mut v, t, room, std.num.min(140.0, room * 0.4), k.t.soft.mix_srgb(k.t.ink, std.num.max(on, lit)))
+    }
+}

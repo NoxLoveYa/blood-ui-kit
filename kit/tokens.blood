@@ -1,9 +1,74 @@
-/// Design tokens: warm neutrals, no accent colour and no borders. What the app shows is the colour.
+/// Design tokens: quiet grounds and no borders. What the app shows is the colour; only Matte or a theme of an app has an accent.
 namespace buk
+
+/// A complete theme: every colour of the kit. `dark_theme`, `light_theme` and `matte_theme` are those of the kit; an app
+/// can make one of its own and give it to `Look.theme` or `Kit.want_theme`. What each colour is for stands at `Tokens`.
+@derive(Copy, Eq)
+pub struct Theme {
+    /// Light text on a dark ground: hovers and shadows follow it.
+    pub dark: bool
+    pub page: ui.Color
+    pub sheet: ui.Color
+    pub tone: ui.Color
+    pub tone_2: ui.Color
+    pub lifted: ui.Color
+    pub lifted_2: ui.Color
+    pub pop: ui.Color
+    pub pop_tone: ui.Color
+    pub veil: ui.Color
+    pub shadow: f32
+    pub ink: ui.Color
+    pub on_ink: ui.Color
+    pub soft: ui.Color
+    pub edge: ui.Color
+    pub main: ui.Color
+    pub on_main: ui.Color
+    pub warn: ui.Color
+    pub on_warn: ui.Color
+    pub wrong: ui.Color
+}
+
+@budget(max_heap_allocs: 0)
+pub fn dark_theme() -> buk.Theme {
+    buk.Theme {
+        dark: true
+        page: rgb(0x171614), sheet: rgb(0x201e1c), tone: rgb(0x2b2926), tone_2: rgb(0x3a3733)
+        lifted: rgb(0x3a3733), lifted_2: rgb(0x484540), pop: rgb(0x2b2926), pop_tone: rgb(0x3a3733)
+        veil: ui.Color.from_rgb(0x0a0908, 0.82), shadow: 0.5
+        ink: rgb(0xf6f3ee), on_ink: rgb(0x171614), soft: rgb(0xbdb7af), edge: ui.Color.from_rgb(0x80786e, 0.302)
+        main: rgb(0xf6f3ee), on_main: rgb(0x171614), warn: rgb(0xf4b942), on_warn: rgb(0x171614), wrong: rgb(0xff8a80)
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn light_theme() -> buk.Theme {
+    buk.Theme {
+        dark: false
+        page: rgb(0xf1eee9), sheet: rgb(0xfaf8f5), tone: rgb(0xe9e5de), tone_2: rgb(0xd8d3ca)
+        lifted: rgb(0xffffff), lifted_2: rgb(0xf4f1ec), pop: rgb(0xffffff), pop_tone: rgb(0xf0ede8)
+        veil: ui.Color.from_rgb(0x28221a, 0.6), shadow: 0.2
+        ink: rgb(0x1d1b19), on_ink: rgb(0xfaf8f5), soft: rgb(0x534d46), edge: ui.Color.from_rgb(0x80786e, 0.302)
+        main: rgb(0x1d1b19), on_main: rgb(0xfaf8f5), warn: rgb(0x805300), on_warn: rgb(0xffffff), wrong: rgb(0xb3261e)
+    }
+}
+
+/// Oxblood: a wine-red window, near-black sheets, and red for what is chosen.
+@budget(max_heap_allocs: 0)
+pub fn matte_theme() -> buk.Theme {
+    buk.Theme {
+        dark: true
+        page: rgb(0x3a171b), sheet: rgb(0x1a1110), tone: rgb(0x552228), tone_2: rgb(0x6b2c33)
+        lifted: rgb(0x6b2c33), lifted_2: rgb(0x7d353d), pop: rgb(0x46131a), pop_tone: rgb(0x5e1c25)
+        veil: ui.Color.from_rgb(0x100606, 0.82), shadow: 0.5
+        ink: rgb(0xffe9e4), on_ink: rgb(0x1a1110), soft: rgb(0xd6c5bc), edge: ui.Color.from_rgb(0xffe9e4, 0.2)
+        main: rgb(0xc42232), on_main: rgb(0xffffff), warn: rgb(0xf4b942), on_warn: rgb(0x1a1110), wrong: rgb(0xff8a80)
+    }
+}
 
 /// Every colour, size and radius of the kit for one theme and one size of window (docs/DESIGN.md 2). Sizes are points.
 @derive(Copy)
 pub struct Tokens {
+    pub theme: buk.Theme
     pub dark: bool
     /// The system asks for no animation: everything moves at once.
     pub still: bool
@@ -29,12 +94,19 @@ pub struct Tokens {
     /// Behind a dialog, and under what floats: 0.62 and 0.38 in the design, more here as the engine blends light.
     pub veil: ui.Color
     pub shadow: f32
-    /// Text. `ink` also fills the main button, with `on_ink` on it.
+    /// Text. `ink` also fills messages and tooltips, with `on_ink` on it.
     pub ink: ui.Color
     pub on_ink: ui.Color
     pub soft: ui.Color
     /// The one line around a thing: the inner edge of a swatch.
     pub edge: ui.Color
+    /// The main button and what is chosen or on, and what stands on that.
+    pub main: ui.Color
+    pub on_main: ui.Color
+    /// What waits for the user, and what went wrong: a text or a ring, always beside words that say it.
+    pub warn: ui.Color
+    pub on_warn: ui.Color
+    pub wrong: ui.Color
 
     pub text_h1: f32
     /// Space: left and right of a screen.
@@ -100,9 +172,6 @@ pub const SLOW: motion.Token = motion.Token {
 @inline
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
-@inline
-priv fn pick(dark: bool, d: u32, l: u32) -> ui.Color { buk.rgb(if dark { d } else { l }) }
-
 /// The engine blends light, and the design's opacities are of colour values: the opacity that makes text fade as much as
 /// `share` would there.
 pub fn Tokens.dim(t: buk.Tokens, share: f32) -> f32 {
@@ -113,26 +182,22 @@ pub fn Tokens.dim(t: buk.Tokens, share: f32) -> f32 {
 /// The tokens of a window of `width` by `height` points.
 @budget(max_heap_allocs: 0)
 pub fn Tokens.new(dark: bool, still: bool, width: f32, height: f32) -> buk.Tokens {
+    buk.Tokens.of(if dark { dark_theme() } else { light_theme() }, still, width, height)
+}
+
+/// The same for any theme.
+@budget(max_heap_allocs: 0)
+pub fn Tokens.of(c: buk.Theme, still: bool, width: f32, height: f32) -> buk.Tokens {
     let narrow = width <= 1000.0
     let low = height <= 640.0
     let small = height <= 480.0
     let head: f32 = if low { 64.0 } else { 80.0 }
     buk.Tokens {
-        dark, still, width, height, narrow, low, small
-        page: pick(dark, 0x171614, 0xf1eee9)
-        sheet: pick(dark, 0x201e1c, 0xfaf8f5)
-        tone: pick(dark, 0x2b2926, 0xe9e5de)
-        tone_2: pick(dark, 0x3a3733, 0xd8d3ca)
-        lifted: pick(dark, 0x3a3733, 0xffffff)
-        lifted_2: pick(dark, 0x484540, 0xf4f1ec)
-        pop: pick(dark, 0x2b2926, 0xffffff)
-        pop_tone: pick(dark, 0x3a3733, 0xf0ede8)
-        veil: if dark { ui.Color.from_rgb(0x0a0908, 0.82) } else { ui.Color.from_rgb(0x28221a, 0.6) }
-        shadow: if dark { 0.5 } else { 0.2 }
-        ink: pick(dark, 0xf6f3ee, 0x1d1b19)
-        on_ink: pick(dark, 0x171614, 0xfaf8f5)
-        soft: pick(dark, 0xbdb7af, 0x534d46)
-        edge: ui.Color.from_rgb(0x80786e, 0.302)
+        theme: c, dark: c.dark, still, width, height, narrow, low, small
+        page: c.page, sheet: c.sheet, tone: c.tone, tone_2: c.tone_2, lifted: c.lifted, lifted_2: c.lifted_2
+        pop: c.pop, pop_tone: c.pop_tone, veil: c.veil, shadow: c.shadow
+        ink: c.ink, on_ink: c.on_ink, soft: c.soft, edge: c.edge
+        main: c.main, on_main: c.on_main, warn: c.warn, on_warn: c.on_warn, wrong: c.wrong
         text_h1: if low { 36.0 } else if narrow { 38.0 } else { 44.0 }
         gutter: if narrow { 32.0 } else { 40.0 }
         head

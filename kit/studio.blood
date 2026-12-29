@@ -40,11 +40,14 @@ pub fn Studio.open<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>
     draw: fn(S, buk.Kit<M>, mut ui.View<buk.Msg<M>>) -> (),
     dark: bool = true,
     large: bool = false,
+    theme: Option<buk.Theme> = .None,
 ) -> buk.Studio<S, M> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let files = buk.font_files()?
     let sh = ui.Window.open(width, height, "studio", .Dark, .Headless { scale: if large { ui.BackingScale.Retina2x } else { ui.BackingScale.Scale1x }, min_w_pt: 0.0, min_h_pt: 0.0 })
     for i in 0..files.len() { let _ = sh.font(ui.FACE_USER + i.to_u8(), files[i], 0) }
-    buk.Studio { sh: move sh, k: buk.Kit.new<M>(dark, true, width, height), w: ui.Scene.open<buk.Msg<M>>(4096, width, height), s: move s, now: 500000000, draw }
+    let k = buk.Kit.new<M>(dark, true, width, height)
+    if theme is .Some(own) { k.t = buk.Tokens.of(own, true, width, height) }
+    buk.Studio { sh: move sh, k: move k, w: ui.Scene.open<buk.Msg<M>>(4096, width, height), s: move s, now: 500000000, draw }
 }
 
 
@@ -69,6 +72,11 @@ pub fn Studio.rest<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>
 }
 
 pub fn Studio.frame<S: buk.Tested<M>, M: std.Clone + std.Storable + std.Portable>(mut x: buk.Studio<S, M>) needs { ui.WindowHost } {
+    // A theme the app asked for, as the loop of a window gives it.
+    if x.k.look is .Some(theme) {
+        x.k.look = .None
+        if theme != x.k.t.theme { x.k.set_theme(mut x.sh, mut x.w, theme) }
+    }
     let d = x.draw
     buk.picture(x.s, mut x.k, mut x.w, mut x.sh, { s, k, mut v => d(s, k, mut v) })
     let copied = x.k.clip.with { mut c => std.mem.replace(mut c, .None) }

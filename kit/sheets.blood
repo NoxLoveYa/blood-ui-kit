@@ -1,0 +1,208 @@
+/// Overlays that keep the page in sight, for an app that works with the keys: every key there is, and a short list to pick
+/// from. The app decides when they are drawn, and takes the keys.
+namespace buk
+
+/// A key and what it does.
+pub struct KeyLine { key: str = "", text: str = "" }
+
+/// Off the edges of the window, and how high a line of keys and a row to pick are.
+priv const SHEET_EDGE: f32 = 10.0
+priv const SHEET_PAD: f32 = 12.0
+/// The widest the sheet of keys gets.
+priv const SHEET_WIDE: f32 = 1240.0
+priv const KEY_ROW: f32 = 34.0
+priv const PICK_LINE: f32 = 42.0
+priv const FOOT_LINE: f32 = 30.0
+
+/// The fill of a key cap on `pop`, and on a row of it under the pointer.
+priv fn pop_cap(t: buk.Tokens, lit: f32) -> ui.Color { t.pop_tone.mix_srgb(if t.dark { t.lifted_2 } else { t.tone_2 }, lit) }
+
+/// The rows end before the bar when they scroll, as in a list.
+priv fn beside_bar(scrolls: bool) -> ui.Insets { ui.Insets { left: 0.0, top: 0.0, right: if scrolls { 14.0 } else { 0.0 }, bottom: 0.0 } }
+
+/// The card of an overlay. Only the card takes the pointer: the page under the rest of the window goes on.
+@inline
+priv fn sheet_card<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, name: str, at: ui.Rect, body: |mut ui.View<buk.Msg<M>>| -> ()) {
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    let style = v.style(ui.Style {
+        overlay: true, blocks_input: true, bg: .Some(k.t.pop), radius: buk.RADIUS_SHEET
+        shadow_blur: 50.0, shadow_dy: 18.0, shadow_alpha: k.t.shadow
+    })
+    let g = v.open_stack(key, ui.Box { h: .Fill, style: layer, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } })
+    let card = v.open_col("card", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style, pad: ui.Insets.all(SHEET_PAD) })
+    body(mut v)
+    v.end(move card)
+    v.describe_pane_title(name)
+    v.end(move g)
+}
+
+priv fn sheet_title<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, text: str) {
+    v.row("head", ui.Box { h: .Fixed { pt: 40.0 }, align: .Center, pad: ui.Insets { left: SHEET_PAD, top: 0.0, right: SHEET_PAD, bottom: 4.0 } }) { mut v =>
+        words_cut(mut v, "text", text, .H2, buk.TEXT_GROUP, k.t.ink)
+        v.describe_heading()
+    }
+}
+
+/// Every key and what it does, in columns above the status bar; it scrolls when the window is too small. A click on a line
+/// is its key.
+pub fn key_sheet<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, title: str, lines: [buk.KeyLine], picked: |i64| -> M) {
+    let cap: f32 = 0.0
+    let words: f32 = 0.0
+    for i in 0..lines.len {
+        cap = std.num.max(cap, cap_wide(mut v, lines[i].key))
+        words = std.num.max(words, std.f32.ceil(v.measure_text(lines[i].text, buk.font(.Text, buk.TEXT_BODY))))
+    }
+    // Its cap, 12 between and around.
+    let least = cap + words + 36.0
+    let wide = std.num.min(k.size.w - 2.0 * SHEET_EDGE, SHEET_WIDE)
+    let inner = wide - 2.0 * SHEET_PAD
+    let count = lines.len.to_i64()
+    let columns = std.num.max(1i64, std.num.min(std.num.min(4i64, count), std.f32.floor((inner + buk.GAP) / (least + buk.GAP)).to_i64()))
+    let rows = (count + columns - 1) / columns
+    let head: f32 = if title == "" { 0.0 } else { 40.0 }
+    let under = buk.STATUS + buk.GAP
+    let all = rows.to_f32() * KEY_ROW + head + 2.0 * SHEET_PAD
+    let high = std.num.max(0.0, std.num.min(k.size.h - under - SHEET_EDGE, all))
+    let at = ui.Rect { x: std.f32.floor((k.size.w - wide) / 2.0), y: k.size.h - under - high, w: wide, h: high }
+    sheet_card(k, mut v, key, title, at) { mut v =>
+        if title != "" { sheet_title(k, mut v, title) }
+        scroll(k, mut v, "lines", buk.Scroll { on: .Pop, pad: beside_bar(high < all) }) { mut v =>
+            v.row("columns", ui.Box { gap: buk.GAP }) { mut v =>
+                for c in 0..columns {
+                    v.col("c$c", ui.Box {}) { mut v =>
+                        for i in c * rows..std.num.min(count, (c + 1) * rows) { key_line(k, mut v, i, lines[i.to_u64()], cap, picked(i)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn key_line<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, i: i64, l: buk.KeyLine, wide: f32, move msg: M) {
+    let t = k.t
+    let key = "k$i"
+    let lit = lit(mut v, key, true, false)
+    let style = v.style(ui.Style { bg: .Some(t.pop_tone.with_alpha(0.0).mix_srgb(t.pop_tone, lit)), radius: buk.RADIUS_CONTROL })
+    let box = ui.Box { h: .Fixed { pt: KEY_ROW }, gap: 12.0, align: .Center, style, pad: ui.Insets.xy(SHEET_PAD, 0.0) }
+    control(k, mut v, key, "${l.text}, ${l.key}", box, buk.Ways { ring_offset: -2.0 }, move msg) { mut v =>
+        v.row("key", ui.Box { w: .Fixed { pt: wide } }) { mut v => if l.key != "" { cap(mut v, "cap", l.key, pop_cap(t, lit), t.ink) } }
+        words_cut(mut v, "text", l.text, .Text, buk.TEXT_BODY, t.ink)
+    }
+}
+
+/// A row of a chooser: `tag` says something about it in a word, "default", or why it is disabled.
+pub struct ChooserRow {
+    text: str = ""
+    code: str = ""
+    tag: str = ""
+    key: str = ""
+    dot: Option<ui.Color> = .None
+    disabled: bool = false
+}
+
+/// `foot`: the keys that work in it, in a line under the rows.
+pub struct Chooser {
+    title: str = ""
+    current: i64 = -1
+    code: Option<ui.Font> = .None
+    foot: Vec<buk.KeyLine> = []
+}
+
+/// A short list to pick from, in the middle of the window. `code` is shown in the font `Chooser.code`. It scrolls when the
+/// window is too low, and a new `current` comes into view.
+pub fn chooser<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Chooser, rows: [buk.ChooserRow], picked: |i64| -> M) {
+    let wide = std.num.min(520.0, k.size.w - 2.0 * SHEET_EDGE)
+    let inner = wide - 2.0 * SHEET_PAD
+    let name: f32 = 0.0
+    for i in 0..rows.len { name = std.num.max(name, std.f32.ceil(v.measure_text(rows[i].text, buk.font(.Title, buk.TEXT_BODY)))) }
+    name = std.num.min(name, std.f32.floor(inner * 0.45))
+    let widths = Vec.new<f32>()
+    for i in 0..c.foot.len() { widths.push(cap_wide(mut v, c.foot[i].key) + 6.0 + std.f32.ceil(v.measure_text(c.foot[i].text, buk.font(.Text, buk.TEXT_SMALL)))) }
+    let foot = flow(widths, 0.0, inner - 2.0 * SHEET_PAD, inner - 2.0 * SHEET_PAD, 18.0)
+    let lines = if foot.len() == 0 { 0u64 } else { foot[foot.len() - 1].1 + 1 }
+    let under: f32 = if lines == 0 { 0.0 } else { 8.0 + lines.to_f32() * FOOT_LINE }
+    let head: f32 = if c.title == "" { 0.0 } else { 40.0 }
+    let all = head + rows.len.to_f32() * PICK_LINE + under + 2.0 * SHEET_PAD
+    let high = std.num.min(k.size.h - 2.0 * SHEET_EDGE, all)
+    let at = ui.Rect { x: std.f32.floor((k.size.w - wide) / 2.0), y: std.f32.floor((k.size.h - high) / 2.0), w: wide, h: high }
+    sheet_card(k, mut v, key, c.title, at) { mut v =>
+        if c.title != "" { sheet_title(k, mut v, c.title) }
+        let area = v.scope_id().child("rows").child("content")
+        k.follow(area, c.current, rows.len.to_i64(), PICK_LINE)
+        scroll(k, mut v, "rows", buk.Scroll { on: .Pop, pad: beside_bar(high < all) }) { mut v =>
+            for i in 0..rows.len { chooser_row(k, mut v, c, rows, i.to_i64(), name, picked(i.to_i64())) }
+        }
+        if lines > 0 {
+            v.stack("foot", ui.Box { h: .Fixed { pt: under }, pad: ui.Insets { left: SHEET_PAD, top: 8.0, right: SHEET_PAD, bottom: 0.0 } }) { mut v =>
+                for i in 0..c.foot.len() {
+                    let (x, row) = foot[i]
+                    let box = ui.Box { w: .Fixed { pt: x + widths[i] }, h: .Fixed { pt: (row + 1).to_f32() * FOOT_LINE }, gap: 6.0, align: .Center, pad: ui.Insets { left: x, top: row.to_f32() * FOOT_LINE, right: 0.0, bottom: 0.0 } }
+                    v.row("f$i", box) { mut v =>
+                        if c.foot[i].key != "" { cap(mut v, "cap", c.foot[i].key, pop_cap(k.t, 0.0), k.t.ink) }
+                        words(mut v, "text", c.foot[i].text, .Text, buk.TEXT_SMALL, k.t.soft)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Brings the row `to` of what scrolls at `area` into view when it is another one than in the last frame.
+priv fn Kit.follow<M>(k: buk.Kit<M>, area: ui.Id, to: i64, count: i64, high: f32) {
+    let a = k.area(area, 8.0)
+    // Not there yet, or again: it begins at its top.
+    let was = k.followed.with { mut m =>
+        let o = m.get_cloned(area) ?? -1
+        let _ = m.insert(area, if a.there { to } else { -1 })
+        o
+    }
+    if a.there && to >= 0 && to < count && was != to {
+        let down = to_row(a, to.to_f32() * high, high, 0.0)
+        if down != a.down { k.row_at.with { mut r => r = .Some(buk.Slide { id: area, to: down, glide: false }) } }
+    }
+}
+
+/// The nearest row that can be picked from `i` on, or -1.
+priv fn next_pick(rows: [buk.ChooserRow], i: i64, by: i64) -> i64 {
+    let to = i
+    while to >= 0 && to < rows.len.to_i64() { if rows[to.to_u64()].disabled { to += by } else { return to } }
+    -1
+}
+
+priv fn chooser_row<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, c: buk.Chooser, rows: [buk.ChooserRow], at: i64, wide: f32, move msg: M) {
+    let t = k.t
+    let r = rows[at.to_u64()]
+    let key = "r$at"
+    let scope = v.scope_id()
+    let here = at == c.current
+    let lit = lit(mut v, key, !r.disabled, false)
+    let on = v.spring("$key-on", if here { 1.0 } else { 0.0 }, buk.FAST)
+    let dim: f32 = if r.disabled { t.dim(0.45) } else { 1.0 }
+    let rest = t.pop.mix_srgb(t.pop_tone, lit * 0.55)
+    let style = v.style(ui.Style { bg: .Some(rest.mix_srgb(t.pop_tone, on)), radius: buk.RADIUS_CARD })
+    let stop = if next_pick(rows, c.current, 1) == c.current && c.current >= 0 { c.current } else { next_pick(rows, 0, 1) }
+    let said = Vec.new<str>()
+    said.push(r.text.clone())
+    if r.code != "" { said.push(r.code.clone()) }
+    if r.tag != "" { said.push(r.tag.clone()) }
+    let box = ui.Box { h: .Fixed { pt: PICK_LINE - 2.0 }, gap: 12.0, align: .Center, style, pad: ui.Insets { left: SHEET_PAD, top: 0.0, right: 8.0, bottom: 0.0 } }
+    let g = v.open_col("p$at", ui.Box { h: .Fixed { pt: PICK_LINE } })
+    control(k, mut v, key, std.text.join(said, ". "), box, buk.Ways { enabled: !r.disabled, skip: at != stop, radius: buk.RADIUS_CARD, ring_offset: -2.0 }, move msg) { mut v =>
+        if r.dot is .Some(colour) { state_dot(mut v, "dot", .Some(colour.scale_alpha(dim)), .Calm) }
+        v.row("name", ui.Box { w: .Fixed { pt: wide } }) { mut v => words_cut(mut v, "text", r.text, if here { .Title } else { .Strong }, buk.TEXT_BODY, t.ink.scale_alpha(dim)) }
+        let s = v.style(ui.Style { color: .Some(t.soft.scale_alpha(dim)), font: c.code ?? buk.font(.Text, buk.TEXT_SMALL) })
+        v.text_box("code", r.code, .Fill, .Fixed { pt: line(buk.TEXT_SMALL) }, s)
+        // Not dimmed: it says why the row is.
+        if r.tag != "" { words(mut v, "tag", r.tag, .Text, buk.TEXT_LABEL, t.soft) }
+        if r.key != "" { cap(mut v, "key", r.key, pop_cap(t, on).scale_alpha(dim), t.ink.scale_alpha(dim)) }
+    }
+    v.describe_radio(here)
+    if !r.disabled {
+        let ways: [(ui.KeyIn, i64); 4] = [(.Up, next_pick(rows, at - 1, -1)), (.Down, next_pick(rows, at + 1, 1)), (.Home, next_pick(rows, 0, 1)), (.End, next_pick(rows, rows.len.to_i64() - 1, -1))]
+        for n in 0u64..4 {
+            let (code, to) = ways[n]
+            v.on_key(code, ui.Mods {}, if to >= 0 { .Kit(.Focus { id: scope.child("p$to").child("r$to") }) } else { .Kit(.Nothing) })
+        }
+    }
+    v.end(move g)
+}

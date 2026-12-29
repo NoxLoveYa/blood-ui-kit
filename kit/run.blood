@@ -18,6 +18,7 @@ fn whole<S, M: std.Clone + std.Storable>(
         v.key(.Tab, ui.Mods { shift: true }, .Kit(.Tab { back: true }))
         k.docked.with { mut d => d = false }
         k.pictures.with { mut p => p.frame += 1 }
+        k.bar_high.with { mut h => h = buk.BAR }
         draw(s, k, mut v)
         // The engine draws a focus ring of its own, except when a node says it stands for the control. The kit draws
         // its ring itself, so that node is nowhere.
@@ -279,6 +280,22 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
     draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) needs { ui.WindowHost, buk.Host, buk.Frame } {
+    k.run_hearing(mut sh, mut w, mut s, { mut _s, mut _k, mut _w, move _e => false }, turn, draw, update)
+}
+
+/// The same for an app that wants the events of the system themselves: `heard` gets each one first, and what it answers
+/// true for goes no further. A terminal takes every key this way, Tab and Escape too.
+@inline
+pub fn Kit.run_hearing<S, M: std.Clone + std.Storable>(
+    mut k: buk.Kit<M>,
+    mut sh: ui.Window,
+    mut w: ui.Scene<buk.Msg<M>>,
+    mut s: S,
+    heard: |mut S, mut buk.Kit<M>, mut ui.Window, move ui.engine.HostEvent| -> bool from { heard },
+    turn: |mut S, mut buk.Kit<M>, mut ui.Window, mut ui.Cmds<buk.Msg<M>>| -> () from { turn },
+    draw: |S, buk.Kit<M>, mut ui.View<buk.Msg<M>>| -> () from { draw },
+    update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
+) needs { ui.WindowHost, buk.Host, buk.Frame } {
     let none = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
     let events = [none; 32]
     let wait: u64 = 0
@@ -293,6 +310,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         k.again = false
         let alive = true
         for i in 0..n {
+            if heard(mut s, mut k, mut sh, events[i]) { continue }
             if (events[i].mods & ui.engine.MOD_REPEAT) != 0 && k.holds_event(events[i]) { continue }
             if events[i].kind == ui.engine.EV_KEY && events[i].a >= 63232 && events[i].a <= 63235 { k.arrow() }
             // A click on the icon in the Dock wants the window.
@@ -324,9 +342,19 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         if !alive { break }
         // Only input moves the clock of the window; messages and the theme of Windows can't wait for that.
         w.now_ns = std.num.max(w.now_ns, ui.WindowHost.now_ns())
-        let sink = ui.dispatch_prepare(mut w)
+        // An app lays out in `turn` with the size of the window.
+        k.mind_size(mut w)
+        // The sink of the scene asks for a drawing by itself.
+        let calm = k.calm
+        let sink = if calm { ui.Cmds.new<buk.Msg<M>>() } else { ui.dispatch_prepare(mut w) }
+        k.at_once = false
         turn(mut s, mut k, mut sh, mut sink)
-        ui.dispatch_commit(mut w, move sink)
+        if !calm { ui.dispatch_commit(mut w, move sink) }
+        else if !sink.is_empty() {
+            let real = ui.dispatch_prepare(mut w)
+            sink.drain { move e => real.push(move e) }
+            ui.dispatch_commit(mut w, move real)
+        }
         k.mind_window(mut sh, mut w)
         k.settle(mut w)
         k.tell_late(mut s, mut w, update)
@@ -343,11 +371,22 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
             }
         }
         let kind = w.step_host_with(s, mut sh) { s, mut v => whole(s, k, mut v, draw) }
-        hear(mut w, !(kind is .Idle | .Paint))
-        if !w.a11y.update.is_empty() { ui.engine.Backend.access(mut sh, w.a11y) }
-        let _ = sh.present(mut w, kind, w.wants_frame())
+        let drew = !(kind is .Idle) || sh.has_pending_submit()
+        // Input can draw a frame of its own, before this one.
+        let new = n > 0 || !(kind is .Idle)
+        if new {
+            hear(mut w, !(kind is .Idle | .Paint))
+            if !w.a11y.update.is_empty() { ui.engine.Backend.access(mut sh, w.a11y) }
+        }
+        // A frame that shows nothing new still costs the graphics driver its time.
+        let active = w.wants_frame()
+        if drew || sh.needs_active_disarm(active) { let _ = sh.present(mut w, kind, active) }
+        if drew && !sh.has_pending_submit() { k.frames += 1 }
         k.mind_input(mut sh, w)
-        if k.framed { frame_holes(sh, w, mut k.holes) }
+        if new && k.framed {
+            let high = k.bar_high.with { mut h => h }
+            frame_holes(sh, w, high, mut k.holes)
+        }
         wait = k.patience(w)
         // A turn that something called for has one more after it, as ever: what `draw` asked for is done in that one.
         // After a turn that nothing called for and that changed nothing, the window is at rest.
@@ -372,26 +411,30 @@ priv fn Kit.mind_input<M>(mut k: buk.Kit<M>, mut sh: ui.Window, w: ui.Scene<buk.
 /// How long the loop may sleep, in milliseconds.
 priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     let more = k.late.with { mut l => l.len() > 0 }
-    if more { return 0 }
-    if w.wants_frame_now() { return 16 }
+    if more || k.at_once { return 0 }
+    if w.wants_frame_now() { return if k.turn_every > 0 { std.num.min(16u64, k.turn_every) } else { 16 } }
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
     if k.rest_due > 0 { due = std.num.min(due, k.rest_due) }
     if k.toasts.due > 0 { due = std.num.min(due, k.toasts.due) }
     if k.caret_due > 0 { due = std.num.min(due, k.caret_due) }
-    if k.turn_every > 0 { due = std.num.min(due, w.now_ns + k.turn_every * 1000000) }
-    if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
+    let wait: u64 = if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
+    if k.turn_every > 0 { std.num.min(wait, k.turn_every) } else { wait }
+}
+
+fn Kit.mind_size<M>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
+    let size = w.vp()
+    if size.w != k.size.w || size.h != k.size.h {
+        k.size = size
+        k.t = buk.Tokens.of(k.t.theme, k.t.still, size.w, size.h)
+        k.again = true
+        w.invalidate()
+    }
 }
 
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
 pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
-    let size = w.vp()
-    if size.w != k.size.w || size.h != k.size.h {
-        k.size = size
-        k.t = buk.Tokens.new(k.t.dark, k.t.still, size.w, size.h)
-        k.again = true
-        w.invalidate()
-    }
+    k.mind_size(mut w)
     let changed = k.mind_screen(w)
     k.tabbed = false
     if k.mind_dyes(w) { changed = true }
@@ -694,9 +737,9 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         k.pane = .None
         if k.framed { frame_do(sh, what) }
     }
-    if k.dark is .Some(dark) {
-        k.dark = .None
-        if dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
+    if k.look is .Some(theme) {
+        k.look = .None
+        if theme != k.t.theme { k.set_theme(mut sh, mut w, theme) }
     }
     if k.framed {
         k.shown = frame_shown(sh)
@@ -710,7 +753,8 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
     if w.now_ns >= k.looked + 1000000000 {
         k.looked = w.now_ns
         let (dark, still) = system_looks()
-        if k.follows && dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
+        let theme = if dark { dark_theme() } else { light_theme() }
+        if k.follows && theme != k.t.theme { k.set_theme(mut sh, mut w, theme) }
         if still != k.system_still {
             k.system_still = still
             k.keep_still()
@@ -721,9 +765,9 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
     w.prefer(if k.t.still { .Reduced } else { .Full })
 }
 
-fn Kit.set_dark<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>, dark: bool) needs { ui.WindowHost } {
-    let _ = sh.set_theme(if dark { .Dark } else { .Light })
-    k.t = buk.Tokens.new(dark, k.t.still, k.size.w, k.size.h)
+fn Kit.set_theme<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene<buk.Msg<M>>, theme: buk.Theme) needs { ui.WindowHost } {
+    let _ = sh.set_theme(if theme.dark { .Dark } else { .Light })
+    k.t = buk.Tokens.of(theme, k.t.still, k.size.w, k.size.h)
     k.again = true
     w.invalidate()
 }

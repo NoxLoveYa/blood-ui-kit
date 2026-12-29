@@ -6,12 +6,12 @@
 
 | Path | What it is |
 |---|---|
-| `kit/` | Package `buk`. `open.blood` and `run.blood`: opening a window and its loop. `frame.blood`: the frame, in Win32 calls. `kit.blood`: what the kit remembers between frames. `tokens.blood`, `fonts.blood`, `texts.blood`: values and words. `shell.blood`: bar, screens, docks. One file for each kind of widget. `studio.blood`: a window without a screen for tests. |
+| `kit/` | Package `buk`. `open.blood` and `run.blood`: opening a window and its loop. `frame.blood`: the frame, in Win32 calls. `kit.blood`: what the kit remembers between frames. `tokens.blood`, `fonts.blood`, `texts.blood`: values and words. `shell.blood`: screens, docks. `bar.blood`: the title bar with places and the buttons of the window. `tabs.blood`: the same bar with tabs. `tile.blood`, `status.blood`, `sheets.blood`: tiles, the status bar, the key sheet and the chooser. One file for each other kind of widget. `studio.blood`: a window without a screen for tests. |
 | `kit/fonts/` | Hanken Grotesk with the tracking of each heading baked in, and the icons as four fonts, one for each weight of line. `tools/make_fonts.py` and `tools/make_icons.py` make them. |
 | `kit/font_data.blood` | The same fonts as Base64 constants, so that they are inside the program. `tools/fonts.ps1` writes it; a test fails when it is not in step with `kit/fonts/`. |
 | `kit/native/looks.c` | The theme and the reduced motion of macOS and of the desktop portal of Linux. |
 | `desktop/` | Package `buk.desktop`. For Windows it is Win32 calls written in Blood. For macOS and Linux it is C and Objective-C in `desktop/native/`, since AppKit takes blocks and classes, and D-Bus calls with many arguments. |
-| `gallery/` | Every widget and one screen of each kind, with the tests of the widgets. |
+| `gallery/` | Every widget and one screen of each kind, with the tests of the widgets. `terminal.blood` has tabs, tiles and the overlays, and a theme of its own that the kit does not know. |
 | `template/` | The smallest app, to copy. |
 | `template/native/icon.c` | Three lines of C that put `app.ico` into the program for the tray of macOS and Linux. It stays C so that a new `app.ico` is taken up by the next build, with no step between. |
 | `tools/embed/` | Writes files as Blood constants; `buk.bytes_of` gives the bytes back. |
@@ -38,6 +38,14 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 - **`turn`** of `buk.run` comes in every turn of the loop, for what is not input: the tray, a level that moves, a thread that has
   finished. A sleeping loop turns once a second; another thread wakes it with `buk.desktop.wake()`, and `k.turn_every` sets a shorter
   time. What changes the picture goes through a message (`c.send(.App(..))`): the kit draws again after one.
+- **The events of the system.** `buk.run_hearing` is `buk.run` with one closure more, `heard`. It gets each event of the window first,
+  and what it answers true for the kit never sees. A terminal takes every key this way, Tab and Esc too. It must let through what
+  is not a key it uses, the pointer above all.
+- **Much to read.** When a thread has more for the app than one turn should take, `turn` sets `k.at_once` and comes again at once, that one time. Input and
+  the frame go between. `k.redraw()` draws the window when something changed without a message. `k.frames` counts the pictures shown.
+- **A bar that grows.** `buk.BAR` is the height of `bar`. `tab_bar` can be higher; the kit then drags the window by all of it. An
+  app that lays out by itself asks `tab_bar_height` in `turn`, which has the fonts (`draw` has not), and keeps the answer in its state.
+  `k.size` is that of the window by then. `measure_tabs` in `gallery/terminal.blood` does this.
 - **A window at rest sleeps.** Under Wayland the compositor answers each picture, which ends the wait with no event. On
   Linux the kit sleeps on after a turn that nothing called for and in which it changed nothing (`Kit.again`), so a part
   of the kit that needs the next turn sets that, or gets an event.
@@ -52,10 +60,14 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 
 | Member | What it does |
 |---|---|
-| `want_dark(bool)`, `follow_system()` | The theme. It follows the system until the first. |
+| `want_theme(Theme)`, `want_dark(bool)`, `follow_system()` | The theme: one of the kit or of the app. It follows the system until the first, or `Look.theme`. |
 | `want_still(bool)` | A switch of the app for reduced motion. The motion is reduced when the app or the system asks for it. |
 | `t` | The tokens for the theme and size of the window; `t.still` is reduced motion. |
+| `size` | The size of the window. |
 | `shown` | False while the window is minimised or hidden. |
+| `turn_every`, `at_once` | The longest time between turns in ms (0 is a second); one more turn at once. |
+| `calm` | A turn draws nothing by itself: the app calls `redraw` in `turn` when it changed something. For many turns a second. |
+| `redraw()`, `frames` | Draw again; how many pictures were shown. |
 | `asks_close`, `close_asked()` | With the first set, closing the window only makes the second true once. The app hides the window or ends with `Cmds.quit`. The end of the Windows session always ends it. |
 | `toast`, `toast_with`, `toast_undo`, `drop_undo` | A short message, with a button, with "Undo". |
 | `error`, `error_with`, `dismiss_error` | What went wrong, for a while. |

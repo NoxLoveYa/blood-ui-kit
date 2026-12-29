@@ -1,0 +1,314 @@
+/// The parts of a terminal: tabs in the bar, tiles, the status bar, the keys, the chooser. And the themes.
+namespace gallery
+
+priv fn tab_name(i: i64) -> str {
+    let p = shell_at(i.to_u64())
+    "${i + 1} ${p.name}${match p.standing { .Calm => "", .Waits => " waiting", .Ended => " ended" }}"
+}
+
+priv fn crosses(a: ui.Rect, b: ui.Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+
+// ---- Tabs ----
+
+test "a tab and the plus after the last send their messages" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(1214.0, 720.0, 2, 4)?
+        for i in 0i64..4 {
+            x.click_on(tab_name(i))
+            assert log(mut x) == "tab$i;"
+            assert x.s.shell() == i
+        }
+        x.click_on("Open a shell")
+        assert log(mut x) == "add;"
+        assert x.there(tab_name(4))
+        x.close()
+    }
+}
+
+test "the tabs are one tab stop with arrows, and the current one is said" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(1214.0, 720.0, 2, 4)?
+        let before = x.speaks(tab_name(1))
+        x.click_on(tab_name(1))
+        assert x.speaks(tab_name(1)) != before
+        assert log(mut x) == "tab1;"
+        x.key(.Right)
+        x.key(.Enter)
+        assert log(mut x) == "tab2;"
+        x.key(.Home)
+        x.key(.Space)
+        assert log(mut x) == "tab0;"
+        // From the row to the plus.
+        x.key(.Tab)
+        x.key(.Enter)
+        assert log(mut x) == "add;"
+        x.close()
+    }
+}
+
+test "the bar is as high as it says, and no tab lies on another or on the buttons of the window" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for framed in [true, false] {
+            for w in [1214.0f32, 700.0, 420.0] {
+                for count in [1i64, 5, 9] {
+                    let x = terminal_studio(w, 720.0, 2, count)?
+                    x.k.framed = framed
+                    measured(mut x)
+                    let high = buk.tab_bar_height(x.k, x.sh, x.s.tab_look(), x.s.tab_list())
+                    // The first tile begins where the bar ends, and its head 4 lower.
+                    assert x.at("PowerShell. C:\\dev\\harbour").y - 4.0 == high
+                    assert x.k.bar_high.with { mut h => h } == high
+                    assert (high - buk.BAR) % 36.0 == 0.0
+                    if count == 1 { assert high == buk.BAR }
+                    if count == 9 && w < 1000.0 { assert high > buk.BAR }
+                    let all = Vec.new<ui.Rect>()
+                    for i in 0..count { all.push(x.at(tab_name(i))) }
+                    all.push(x.at("Open a shell"))
+                    if framed { for name in ["Minimise", "Maximise", "Close"] { all.push(x.at(name)) } }
+                    for i in 0..all.len() {
+                        assert all[i].w > 0.0
+                        assert all[i].x >= 0.0
+                        assert all[i].x + all[i].w <= w
+                        assert all[i].y + all[i].h <= high
+                        for j in i + 1..all.len() { assert !crosses(all[i], all[j]) }
+                    }
+                    x.close()
+                }
+            }
+        }
+    }
+}
+
+priv const LONG_TAB: str = "A name of a tab that is far too long for the first line of a small window"
+
+priv fn long_tab(_s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) { buk.tab_bar(k, mut v, buk.TabBar { current: 0 }, [buk.Tab { text: LONG_TAB }], { i => .Say { what: "tab$i" } }, .Nothing) }
+
+test "a tab wider than its line is cut, and without a name there is no plus" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = show_page(420.0, 320.0, true, false, long_tab)?
+        x.k.framed = true
+        x.changed()
+        let r = x.at(LONG_TAB)
+        assert r.x == 10.0 && !crosses(r, x.at("Minimise"))
+        assert buk.tab_bar_height(x.k, x.sh, buk.TabBar { current: 0 }, [buk.Tab { text: LONG_TAB }]) == buk.BAR
+        assert !x.there("Open a shell")
+        // Its whole name shows after a moment.
+        x.point(r.x + 30.0, r.y + 10.0)
+        x.rest(700)
+        assert (x.k.tip ?? buk.Tip { text: "", x: 0.0, y: 0.0 }).text == LONG_TAB
+        x.close()
+    }
+}
+
+// ---- Tiles ----
+
+priv fn one_tile(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.stack("at", ui.Box { h: .Fill, pad: ui.Insets { left: 13.0, top: 47.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        let size = ui.Size { w: s.amount("w", 300.0), h: s.amount("h", 200.0) }
+        let head: Option<Do> = if s.flag("head", true) { .Some(.Say { what: "head" }) } else { .None }
+        buk.tile(k, mut v, "tile", buk.Tile { title: "Shell", note: "here", lit: s.flag("lit", false) }, size, move head) { mut v =>
+            v.rect("body", ui.Box { h: .Fill })
+            v.on_click(.App(.Say { what: "body" }))
+            v.describe_click_label("Body")
+        }
+    }
+}
+
+test "the body of a tile is exactly at tile_inside" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = show_page(900.0, 600.0, true, false, one_tile)?
+        for (w, h) in [(300.0f32, 200.0f32), (701.0, 333.0), (120.0, 90.0)] {
+            for lit in [false, true] {
+                let _ = x.s.amounts.insert("w", w)
+                let _ = x.s.amounts.insert("h", h)
+                let _ = x.s.flags.insert("lit", lit)
+                x.changed()
+                assert x.at("Body") == buk.tile_inside(ui.Rect { x: 13.0, y: 47.0, w, h })
+            }
+        }
+        x.close()
+    }
+}
+
+test "the head of a tile sends its message, and none without one" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = show_page(900.0, 600.0, true, false, one_tile)?
+        x.click(100.0, 60.0)
+        assert log(mut x) == "head;"
+        x.click_on("Body")
+        assert log(mut x) == "body;"
+        let _ = x.s.flags.insert("head", false)
+        x.changed()
+        x.click(100.0, 60.0)
+        assert log(mut x) == ""
+        x.close()
+    }
+}
+
+test "a folded tile and the button of the status bar send their messages" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(1214.0, 720.0, 2, 4)?
+        let r = x.at("4 Git Bash. 14:31:22 200 GET  /sessions/4  2 ms")
+        assert r.h == buk.TILE_FOLD
+        x.click(r.x + r.w - 20.0, r.y + 18.0)
+        assert log(mut x) == "tab3;"
+        x.click_on("Keys, Ctrl+B")
+        assert log(mut x) == "keys;"
+        assert x.s.choice("over", 0) == 1
+        x.close()
+    }
+}
+
+test "the button of a narrow status bar stays whole" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let wide = terminal_studio(1214.0, 720.0, 2, 1)?
+        let w = wide.at("Keys, Ctrl+B").w
+        wide.close()
+        let x = terminal_studio(420.0, 320.0, 2, 1)?
+        let r = x.at("Keys, Ctrl+B")
+        assert r.w == w && r.x + r.w <= 410.0 && r.y >= 320.0 - buk.STATUS
+        x.close()
+    }
+}
+
+// ---- Overlays ----
+
+test "a line of the key sheet sends its message" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(1214.0, 720.0, 2, 4)?
+        x.s.set("over", 1)
+        x.changed()
+        // Four columns of four, one column after the other, above the status bar.
+        assert x.at("next shell, n").x > x.at("open a shell, c").x
+        assert x.at("back to the gallery, q").x == x.at("open a shell, c").x
+        assert x.at("start it again, r").x > x.at("type into every shell, b").x
+        assert x.at("help, ?").y + x.at("help, ?").h < 720.0 - buk.STATUS
+        x.click_on("type into every shell, b")
+        assert log(mut x) == "key9;"
+        assert x.s.flag("every", false) && !x.there("help, ?")
+        assert x.there("Typing into every shell") || x.s.flag("every", false)
+        x.close()
+    }
+}
+
+test "the key sheet scrolls in a small window, and Tab leads to its last line" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(420.0, 320.0, 2, 4)?
+        x.s.set("over", 1)
+        x.changed()
+        assert x.down() == 0.0
+        x.wheel(200.0, 200.0, 5000.0)
+        assert x.down() > 200.0
+        let r = x.at("help, ?")
+        assert r.y > 50.0 && r.y + r.h <= 320.0 - buk.STATUS - 8.0
+        x.click_on("help, ?")
+        assert log(mut x) == "key15;"
+        x.s.set("over", 1)
+        x.changed()
+        x.back()
+        x.rest(500)
+        assert x.down() > 200.0
+        x.close()
+    }
+}
+
+test "a row of the chooser sends its message, a disabled one does nothing" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(1214.0, 720.0, 2, 4)?
+        x.s.set("over", 2)
+        x.changed()
+        x.click_on("Paper. paper_theme(). not installed")
+        assert log(mut x) == "" && x.s.choice("over", 0) == 2
+        // The arrows pass it.
+        x.key(.Tab)
+        x.key(.End)
+        x.key(.Enter)
+        assert log(mut x) == "pick3;"
+        assert x.k.t.theme == harbour_theme()
+        x.s.set("over", 2)
+        x.changed()
+        x.click_on("Matte. buk.matte_theme()")
+        assert log(mut x) == "pick2;"
+        assert x.k.t.theme == buk.matte_theme() && x.s.choice("over", 0) == 0
+        x.close()
+    }
+}
+
+test "a chooser in a low window brings a new current row into view and leaves the wheel alone" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = terminal_studio(420.0, 220.0, 2, 1)?
+        for _ in 0..2 {
+            x.s.set("themed", 4)
+            x.s.set("over", 2)
+            x.changed()
+            // It opens on a row further down.
+            let there = x.down()
+            assert there > 0.0
+            x.wheel(200.0, 100.0, -5000.0)
+            assert x.down() == 0.0
+            x.s.set("themed", 0)
+            x.changed()
+            assert x.down() == 0.0
+            x.s.set("themed", 4)
+            x.changed()
+            assert x.down() == there
+            x.s.set("over", 0)
+            x.changed()
+        }
+        x.close()
+    }
+}
+
+// ---- Themes ----
+
+test "a theme from outside the kit is what is drawn, and Matte" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for (i, page, sheet, main) in [(4i64, 0x12202cu32, 0x0b151du32, 0x63c4eau32), (3, 0x3a171b, 0x1a1110, 0xc42232), (2, 0x171614, 0x201e1c, 0xf6f3ee), (1, 0xf1eee9, 0xfaf8f5, 0x1d1b19)] {
+            let x = terminal_studio(1214.0, 720.0, i, 1)?
+            assert x.k.t.theme == theme_at(i)
+            let all = x.pixels()
+            assert x.pixel(all, 5, 300) == page
+            assert x.pixel(all, 600, 500) == sheet
+            // The ring of the tile that has the input.
+            assert x.pixel(all, 10, 300) == main
+            x.close()
+        }
+    }
+}
+
+test "the button of the bar goes round the themes of the kit" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        x.s.full = true
+        x.changed()
+        for (name, theme) in [("Light", buk.light_theme()), ("Matte", buk.matte_theme()), ("Dark", buk.dark_theme())] {
+            x.click_on(name)
+            assert x.k.t.theme == theme && x.k.t.page == theme.page && x.k.t.dark == theme.dark
+        }
+        x.k.want_theme(harbour_theme())
+        x.changed()
+        assert x.k.t.theme == harbour_theme()
+        x.k.want_dark(false)
+        x.changed()
+        assert x.k.t.theme == buk.light_theme()
+        x.close()
+    }
+}
+
+priv fn light_of(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b + 0.05 }
+priv fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (light_of(a), light_of(b))
+    std.num.max(x, y) / std.num.min(x, y)
+}
+
+test "every text of a theme can be read" {
+    for t in [buk.dark_theme(), buk.light_theme(), buk.matte_theme(), harbour_theme()] {
+        for ground in [t.page, t.sheet] { for text in [t.ink, t.soft, t.warn, t.wrong] { assert contrast(text, ground) >= 4.5 } }
+        for ground in [t.tone, t.pop, t.pop_tone] { for text in [t.ink, t.soft] { assert contrast(text, ground) >= 4.5 } }
+        // The current tab, and its hover.
+        for text in [t.warn, t.wrong] { assert contrast(text, t.tone) >= 4.5 }
+        assert contrast(t.on_main, t.main) >= 4.5
+        assert contrast(t.on_ink, t.ink) >= 4.5
+        assert contrast(t.on_warn, t.warn) >= 4.5
+    }
+}
