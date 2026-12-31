@@ -149,6 +149,12 @@ pub enum Icon {
     Maximise
     Restore
     Clock
+    Drive
+    /// A disk that is not there.
+    DriveOff
+    Folder
+    File
+    Refresh
     /// A character of a font the app registered as a face of its own, for icons the kit lacks.
     Own { face: u8, code: u32 }
 }
@@ -199,6 +205,11 @@ priv fn Icon.code(i: buk.Icon) -> u32 {
         .Maximise => 0xE026
         .Restore => 0xE027
         .Clock => 0xE028
+        .Drive => 0xE029
+        .DriveOff => 0xE02A
+        .Folder => 0xE02B
+        .File => 0xE02C
+        .Refresh => 0xE02D
     }
 }
 

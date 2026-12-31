@@ -43,4 +43,6 @@ pub struct Texts {
     colour_hue: str = "Hue"
     colour_code: str = "Colour code"
     colour_wrong: str = "Use a code like #FF8800"
+    /// The button for the parts of a way that found no room.
+    path_more: str = "More of the path"
 }

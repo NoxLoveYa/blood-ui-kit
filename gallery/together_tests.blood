@@ -14,7 +14,7 @@ priv fn rows_of(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str,
     if menu { buk.list_menu(k, mut v, { _ => buk.Menu { rows: [buk.Row { text: "Delete" }] } }, { row, _ => .Say { what: "menu$row" } }) }
 }
 
-priv fn high(mut v: ui.View<buk.Msg<Do>>, key: str, h: f32) { v.rect(key, ui.Box { h: .Fixed { pt: h } }) }
+fn high(mut v: ui.View<buk.Msg<Do>>, key: str, h: f32) { v.rect(key, ui.Box { h: .Fixed { pt: h } }) }
 
 /// The list, 200 high or as `rows-high` says.
 priv fn rows_box(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, key: str, name: str) {

@@ -1,0 +1,373 @@
+/// Meters, the way to where you are, and the mark for something at work.
+namespace gallery
+
+// ---- The parts of a meter ----
+
+priv fn ends(shares: [f32], room: f32) -> str {
+    let out = Vec.new<str>()
+    let all = buk.spans(shares, room, 6.0, 2.0)
+    for i in 0..all.len() { out.push("${all[i].x.round().to_i64()}+${all[i].w.round().to_i64()}") }
+    std.text.join(out, " ")
+}
+
+test "parts stand where their shares say" {
+    assert ends([], 200.0) == ""
+    assert ends([0.0, 0.0], 200.0) == "0+0 0+0"
+    assert ends([0.5], 200.0) == "0+100"
+    assert ends([1.0], 200.0) == "0+200"
+    // The gap is taken from the part after it.
+    assert ends([0.25, 0.5], 200.0) == "0+50 52+98"
+    assert ends([0.25, 0.0, 0.5], 200.0) == "0+50 52+0 52+98"
+    // Together more than the whole: shares of all of them.
+    assert ends([1.0, 1.0], 200.0) == "0+100 102+98"
+    assert ends([7.0], 200.0) == "0+200"
+    // What is no share is nothing.
+    let zero: f32 = 0.0
+    assert ends([zero / zero, -1.0, 0.5], 200.0) == "0+0 0+0 0+100"
+    assert ends([1.0 / zero], 200.0) == "0+200"
+}
+
+test "a small part stays visible and no part leaves the bar" {
+    assert ends([0.0001], 200.0) == "0+6"
+    assert ends([0.5, 0.0001], 200.0) == "0+100 102+6"
+    // The large one makes room, at either end.
+    assert ends([0.9999, 0.0001], 200.0) == "0+192 194+6"
+    assert ends([0.0001, 0.9999], 200.0) == "0+6 8+192"
+    for room in [0.0f32, 1.0, 7.0, 30.0, 333.3] {
+        let shares = [0.3f32, 0.0001, 0.0, 0.2, 0.9, 0.0001, 0.0002]
+        let all = buk.spans(shares, room, 6.0, 2.0)
+        let at: f32 = 0.0
+        for i in 0..all.len() {
+            assert all[i].x >= at - 0.001 && all[i].w >= 0.0
+            if shares[i] > 0.0 && room > 0.0 { assert all[i].w > 0.0 }
+            at = all[i].x + all[i].w
+        }
+        assert at <= room + 0.001
+    }
+}
+
+priv fn meter_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { w: .Fixed { pt: s.amount("wide", 400.0) }, gap: 20.0, pad: ui.Insets.all(20.0) }) { mut v =>
+        let parts: Vec<buk.Part> = [
+            buk.Part { share: s.amount("a", 0.25), name: "Sam", text: "250 GB" }
+            buk.Part { share: s.amount("b", 0.5), name: "Everything else", text: "500 GB", tone: .Soft }
+        ]
+        buk.meter(k, mut v, "thick", buk.Meter { name: "Harbour", rest: "Free", rest_text: "250 GB", legend: true, parts: move parts })
+        buk.meter(k, mut v, "thin", buk.Meter { thin: true, name: "Films", said: "25% used", parts: [buk.Part { share: s.amount("a", 0.25) }] })
+        buk.meter(k, mut v, "silent", buk.Meter { thin: true, parts: [buk.Part { share: 0.5, name: "Nobody hears it" }] })
+        if s.flag("busy", false) { buk.spinner(k, mut v, "busy", buk.Spinner { name: "Reading" }) }
+    }
+}
+
+/// Whether another frame is asked for, by nothing but the clock.
+priv fn goes_on(mut x: buk.Studio<State, Do>) -> bool needs { ui.WindowHost } {
+    x.rest(300)
+    x.input(.Tick { now_ns: x.now })
+    x.w.wants_frame_now()
+}
+
+priv fn meters(dark: bool) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } { show_page(900.0, 600.0, dark, false, meter_page)? }
+
+/// How bright a colour is, as contrast is worked out.
+priv fn light(hex: u32) -> f32 {
+    let c = buk.rgb(hex)
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+priv fn contrast(a: u32, b: u32) -> f32 {
+    let (x, y) = (light(a) + 0.05, light(b) + 0.05)
+    std.num.max(x / y, y / x)
+}
+
+test "neighbours in a meter differ by 3 to 1 in both themes" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for dark in [true, false] {
+            let x = meters(dark)?
+            let all = x.pixels()
+            // 360 wide, from 20 on: a quarter, a gap of 2, a half, and the rest.
+            let (first, gap, second, rest) = (x.pixel(all, 60, 28), x.pixel(all, 110, 28), x.pixel(all, 200, 28), x.pixel(all, 340, 28))
+            assert first == if dark { 0xf6f3ee } else { 0x1d1b19 }
+            assert gap == rest && x.pixel(all, 109, 28) == first && x.pixel(all, 112, 28) == second && x.pixel(all, 289, 28) == second && x.pixel(all, 290, 28) == rest
+            assert contrast(first, second) >= 3.0 && contrast(second, rest) >= 3.0 && contrast(first, rest) >= 3.0
+            // The ends of the bar are round, the parts in it too.
+            assert x.pixel(all, 20, 20) == x.pixel(all, 5, 5) && x.pixel(all, 379, 20) == x.pixel(all, 5, 5)
+            x.close()
+        }
+    }
+}
+
+test "a meter says its parts, or what the app says" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = meters(true)?
+        assert x.speaks("Harbour").contains("Sam 250 GB, Everything else 500 GB, Free 250 GB")
+        assert x.speaks("Films").contains("25% used")
+        // Its words are heard once, and a meter without a name not at all.
+        assert !x.there("Sam") && !x.there("Free") && !x.heard().contains("Nobody hears it")
+        x.close()
+    }
+}
+
+test "a legend breaks into lines and cuts a name that is alone too long" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = meters(true)?
+        let _ = x.s.amounts.insert("wide", 600.0)
+        x.changed()
+        let one = x.at("Harbour").h
+        let _ = x.s.amounts.insert("wide", 400.0)
+        x.changed()
+        assert x.at("Harbour").h == one + 24.0
+        let _ = x.s.amounts.insert("wide", 150.0)
+        x.changed()
+        assert x.at("Harbour").h == one + 48.0
+        // The second line holds the long one.
+        x.point(70.0, 82.0)
+        x.rest(700)
+        assert (x.k.tip ?? buk.Tip { text: "", x: 0.0, y: 0.0 }).text == "Everything else"
+        x.close()
+    }
+}
+
+/// How far the first part of the thick bar goes.
+priv fn filled(mut x: buk.Studio<State, Do>) -> u64 needs { ui.WindowHost } {
+    let all = x.pixels()
+    let n = 30u64
+    while n < 380 && x.pixel(all, n, 28) == 0xf6f3ee { n += 1 }
+    n
+}
+
+test "a meter grows from what it was, and only when it changes" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = meters(true)?
+        x.k.t.still = false
+        x.w.prefer(.Full)
+        x.changed()
+        // It appeared at its value, and stays there while the app draws again.
+        assert filled(mut x) == 110
+        let _ = x.s.amounts.insert("a", 0.4)
+        x.w.invalidate()
+        x.rest(60)
+        let between = filled(mut x)
+        assert between > 110 && between < 164
+        x.rest(1000)
+        assert filled(mut x) == 164
+        // At rest nothing is drawn.
+        assert !goes_on(mut x)
+        x.w.invalidate()
+        x.rest(30)
+        assert filled(mut x) == 164
+        // With reduced motion it is there at once.
+        x.k.t.still = true
+        x.w.prefer(.Reduced)
+        let _ = x.s.amounts.insert("a", 0.1)
+        x.w.invalidate()
+        x.frame()
+        assert filled(mut x) == 56
+        x.close()
+    }
+}
+
+// ---- Something at work ----
+
+test "a spinner turns only where motion is wanted" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = meters(true)?
+        let _ = x.s.flags.insert("busy", true)
+        x.changed()
+        let at = x.at("Reading")
+        assert at.w == 16.0 && at.h == 16.0
+        // It stands still and can be seen: the light is at the top.
+        let (px, py) = ((at.x + 8.0).to_u64(), at.y.to_u64() + 1)
+        let still = x.pixels()
+        assert !goes_on(mut x)
+        assert still[0..] == x.pixels()[0..]
+        assert light(x.pixel(still, px, py)) > 2.0 * light(x.pixel(still, px, py + 13))
+        x.k.t.still = false
+        x.changed()
+        let before = x.pixels()
+        x.rest(300)
+        assert !(before[0..] == x.pixels()[0..])
+        x.close()
+    }
+}
+
+/// Something at work in a page that scrolls.
+priv fn far_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("under", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 200.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        buk.page_body(k, mut v, "body", buk.Page {}) { mut v =>
+            if s.flag("bar", false) { buk.progress(k, mut v, "busy", buk.Progress { unknown: true }) } else { buk.spinner(k, mut v, "busy", buk.Spinner {}) }
+            high(mut v, "far", 2000.0)
+        }
+    }
+}
+
+test "what moves by the clock rests while nobody sees it" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for bar in [false, true] {
+            let x = show_page(900.0, 600.0, true, false, far_page)?
+            let _ = x.s.flags.insert("bar", bar)
+            x.k.t.still = false
+            x.changed()
+            assert goes_on(mut x)
+            // Out of the page, but still inside the window.
+            x.wheel(400.0, 400.0, 100.0)
+            assert !goes_on(mut x)
+            // In view again it goes on by itself.
+            x.wheel(400.0, 400.0, -100.0)
+            assert goes_on(mut x)
+            // Minimised, or hidden in the tray.
+            x.k.shown = false
+            assert !goes_on(mut x)
+            x.close()
+        }
+    }
+}
+
+// ---- The way to where you are ----
+
+test "the middle of a way folds first, then where you are is cut, then the first part goes" {
+    let wide = [100.0f32, 80.0, 60.0, 120.0]
+    // A chevron has 16, the button 32.
+    for (room, from, to) in [(408.0f32, 0u64, 0u64), (407.0, 1, 2), (360.0, 1, 2), (359.0, 1, 3), (284.0, 1, 3), (260.0, 1, 3), (259.0, 0, 3), (0.0, 0, 3)] {
+        assert buk.folded(wide, room) == (from, to)
+    }
+    // One of them is enough where it is the long one.
+    assert buk.folded([100.0, 180.0, 60.0, 120.0], 400.0) == (1, 2)
+    assert buk.folded([], 100.0) == (0, 0) && buk.folded([500.0], 100.0) == (0, 0)
+    // Of two there is no middle.
+    assert buk.folded([100.0, 200.0], 220.0) == (0, 0) && buk.folded([100.0, 200.0], 180.0) == (0, 1)
+}
+
+priv const LONG_NAME: str = "Everything from the old computer, before it was sold"
+
+priv fn way_page(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.col("in", ui.Box { w: .Fixed { pt: s.amount("wide", 800.0) }, pad: ui.Insets { left: 40.0, top: 100.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.row("before", ui.Box {}) { mut v => buk.button(k, mut v, "do", buk.Button { text: "Before" }, .Say { what: "before" }) }
+        let parts = Vec.new<buk.Crumb>()
+        for i in 0..s.pressed.len() { parts.push(buk.Crumb { text: s.pressed[i].clone(), icon: if i == 0 { .Drive } else { .None } }) }
+        buk.crumbs(k, mut v, "way", buk.Crumbs { name: "Where you are" }, parts[0..], { i => .Say { what: "$i" } })
+        v.row("after", ui.Box {}) { mut v => buk.button(k, mut v, "do", buk.Button { text: "After" }, .Say { what: "after" }) }
+    }
+}
+
+priv fn way(parts: [str], wide: f32) -> buk.Studio<State, Do> needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = show_page(900.0, 600.0, true, false, way_page)?
+    for p in parts { x.s.pressed.push(p.clone()) }
+    let _ = x.s.amounts.insert("wide", wide + 40.0)
+    x.changed()
+    x
+}
+
+/// Presses the keys and says what was used then.
+priv fn uses(mut x: buk.Studio<State, Do>, keys: [ui.KeyIn]) -> str needs { ui.WindowHost } {
+    for i in 0..keys.len { x.key(keys[i]) }
+    log(mut x)
+}
+
+test "each part of a way leads back but the last" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = way(["Harbour (C:)", "People", "Sam", "Pictures"], 600.0)?
+        for (name, says) in [("Harbour (C:)", "0;"), ("People", "1;"), ("Sam", "2;"), ("Pictures", "")] {
+            x.click_on(name)
+            assert log(mut x) == says
+        }
+        assert x.speaks("People") == "People, button" && x.speaks("Pictures") == "Pictures, text, selected"
+        assert !x.there("More of the path")
+        // High enough for a finger, and its icon stands on the edge.
+        assert x.at("Harbour (C:)").h == 32.0 && x.at("Harbour (C:)").x == 30.0
+        x.close()
+    }
+}
+
+test "a way is one tab stop with arrows" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = way(["Harbour (C:)", "People", "Sam", "Pictures"], 600.0)?
+        // First the nearest way back.
+        assert uses(mut x, [.Tab, .Tab, .Enter]) == "2;"
+        assert uses(mut x, [.Left, .Enter]) == "1;"
+        assert uses(mut x, [.Home, .Space]) == "0;"
+        // Nothing to go on to: the focus stays.
+        assert uses(mut x, [.Left, .Enter]) == "0;"
+        assert uses(mut x, [.End, .Right, .Enter]) == "2;"
+        assert uses(mut x, [.Left, .Tab, .Enter]) == "after;"
+        // Back to the one that had the focus.
+        x.back()
+        assert uses(mut x, [.Enter]) == "1;"
+        x.back()
+        assert uses(mut x, [.Enter]) == "before;"
+        // That part is where you are now: Tab leads to the one before it.
+        x.s.pressed = ["Harbour (C:)", "People"]
+        x.changed()
+        assert uses(mut x, [.Tab, .Enter]) == "0;"
+        // The start of the way has nothing to press.
+        x.s.pressed = ["Harbour (C:)"]
+        x.changed()
+        x.click_on("Before")
+        let _ = log(mut x)
+        assert uses(mut x, [.Tab, .Enter]) == "after;"
+        x.close()
+    }
+}
+
+test "parts without room stand in a menu" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = way(["Harbour (C:)", "People", "Sam", "Pictures", "Morning field"], 380.0)?
+        assert x.there("Harbour (C:)") && x.there("Pictures") && x.there("Morning field")
+        assert !x.there("People") && !x.there("Sam")
+        let last = x.at("Morning field")
+        assert last.x + last.w <= 40.0 + 380.0 + 0.5
+        x.click_on("More of the path")
+        assert x.there("People") && x.there("Sam")
+        x.click_on("Sam")
+        assert log(mut x) == "2;" && x.k.open is .None
+        // With the keys: the button is one of the row.
+        x.click_on("Before")
+        let _ = log(mut x)
+        assert uses(mut x, [.Tab, .Enter]) == ""
+        x.key(.Escape)
+        assert uses(mut x, [.Left, .Enter]) == "0;"
+        assert uses(mut x, [.Right, .Enter, .Enter]) == "1;"
+        assert uses(mut x, [.Right, .Enter]) == "3;"
+        // With more room they come back, and with less all but the last fold.
+        let _ = x.s.amounts.insert("wide", 840.0)
+        x.changed()
+        assert x.there("People") && !x.there("More of the path")
+        let _ = x.s.amounts.insert("wide", 200.0)
+        x.changed()
+        assert !x.there("Harbour (C:)") && x.there("More of the path") && x.there("Morning field")
+        x.click_on("More of the path")
+        x.click_on("Harbour (C:)")
+        assert log(mut x) == "0;"
+        x.close()
+    }
+}
+
+test "a long name in a way is cut and has a tooltip" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        for (i, parts) in [(1u64, ["Harbour (C:)", LONG_NAME, "Sam"]), (2, ["Harbour (C:)", "People", LONG_NAME])] {
+            let x = way(parts, 460.0)?
+            let long = x.at(LONG_NAME)
+            if i == 1 { assert long.w == 220.0 } else { assert long.x + long.w <= 500.5 }
+            for (name, tip) in [(LONG_NAME, LONG_NAME), ("Harbour (C:)", "")] {
+                let at = x.at(name)
+                x.point(at.x + 30.0, at.y + 16.0)
+                x.rest(700)
+                assert (x.k.tip ?? buk.Tip { text: "", x: 0.0, y: 0.0 }).text == tip
+            }
+            x.close()
+        }
+    }
+}
+
+test "the sample goes into a folder and back" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_studio(1100.0, 800.0, true, false, .App)?
+        place(mut x, 6)
+        x.click_on("Pictures, 182 GB, 50%")
+        assert log(mut x) == "into3;"
+        assert x.there("Morning field, 74 GB, 41%")
+        x.click_on("Harbour (C:)")
+        assert log(mut x) == "way0;"
+        assert x.there("People, 412 GB, 45%")
+        x.close()
+    }
+}

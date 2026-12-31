@@ -11,6 +11,7 @@ fn states(dir: str, only: str) needs { ui.WindowHost, buk.Host, std.sys.Env, std
         if only == "" || only == "entry" { entry_states(dir, theme, dark)? }
         if only == "" || only == "rows" { list_states(dir, theme, dark)? }
         if only == "" || only == "colours" { colour_states(dir, theme, dark)? }
+        if only == "" || only == "amounts" { amount_states(dir, theme, dark)? }
     }
     if only != "" && only != "window" { return }
     let x = open_studio(1100.0, 700.0, true, false, .App)?
@@ -111,5 +112,26 @@ priv fn colour_states(dir: str, theme: str, dark: bool) needs { ui.WindowHost, b
     x.s.dyeable = false
     x.changed()
     x.shot(dir, "colours-disabled-$theme")
+    x.close()
+}
+
+priv fn amount_states(dir: str, theme: str, dark: bool) needs { ui.WindowHost, buk.Host, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let x = open_studio(1100.0, 800.0, dark, true, .App)?
+    x.k.framed = true
+    place(mut x, 6)
+    x.shot(dir, "amounts-whole-$theme")
+    // The keys on the way, and a row under the pointer.
+    x.key(.Left)
+    x.point(300.0, 470.0)
+    x.shot(dir, "amounts-ring-$theme")
+    x.click_on("More of the path")
+    x.shot(dir, "amounts-menu-$theme")
+    x.key(.Escape)
+    let _ = x.s.chosen.insert("way", 0)
+    x.changed()
+    let cut = x.at("Everything from the old computer, before it was sold")
+    x.point(cut.x + 40.0, cut.y + 16.0)
+    x.rest(700)
+    x.shot(dir, "amounts-tip-$theme")
     x.close()
 }

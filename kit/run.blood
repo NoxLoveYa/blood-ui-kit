@@ -158,7 +158,11 @@ pub fn feed<S, M: std.Clone + std.Storable>(
     update: |mut S, mut buk.Kit<M>, move M, mut ui.Cmds<buk.Msg<M>>| -> () from { update },
 ) {
     if meta.repeat { if input is .Key { key, .. } { if k.holds(key) { return } } }
-    if input is .Key { key, .. } { if key is .Left || key is .Right || key is .Up || key is .Down { k.arrow() } }
+    if input is .Key { key, .. } {
+        k.presses = 0
+        if key is .Left || key is .Right || key is .Up || key is .Down { k.arrow() }
+    }
+    let down = input is .Down { .. }
     let meta = ui.engine.InputMeta { mods: if input is .Key { mods, .. } { mods } else { meta.mods }, time_ns: w.now_ns, ..meta }
     let (drv, pump) = ui.engine.InputDriver.begin_input_with_meta(mut w, input, 0, meta)
     loop {
@@ -174,6 +178,7 @@ pub fn feed<S, M: std.Clone + std.Storable>(
             }
         }
     }
+    if down { k.count_press(w) }
     k.settle(mut w)
     k.tell_late(mut s, mut w, update)
 }
@@ -295,8 +300,10 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
         for i in 0..n {
             if (events[i].mods & ui.engine.MOD_REPEAT) != 0 && k.holds_event(events[i]) { continue }
             if events[i].kind == ui.engine.EV_KEY && events[i].a >= 63232 && events[i].a <= 63235 { k.arrow() }
+            if events[i].kind == ui.engine.EV_KEY { k.presses = 0 }
             // A click on the icon in the Dock wants the window.
             if events[i].kind == ui.EV_REOPEN { sh.set_visible(true) }
+            if events[i].kind == ui.engine.EV_FOCUS { k.fronted = true }
             // The end of the session is no question.
             if events[i].kind == ui.engine.EV_QUIT && events[i].mods == 0 && k.asks_close {
                 k.closing = true
@@ -318,6 +325,7 @@ pub fn Kit.run<S, M: std.Clone + std.Storable>(
                     }
                 }
             }
+            if events[i].kind == ui.engine.EV_DOWN { k.count_press(w) }
             if !drv.alive() { alive = false }
             if !alive { break }
         }
@@ -373,7 +381,7 @@ priv fn Kit.mind_input<M>(mut k: buk.Kit<M>, mut sh: ui.Window, w: ui.Scene<buk.
 priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     let more = k.late.with { mut l => l.len() > 0 }
     if more { return 0 }
-    if w.wants_frame_now() { return 16 }
+    if w.wants_frame_now() || k.in_motion(w) { return 16 }
     let due: u64 = w.now_ns + 1000000000
     if w.next_deadline_ns() is .Some(t) { due = std.num.min(due, t) }
     if k.rest_due > 0 { due = std.num.min(due, k.rest_due) }
@@ -383,6 +391,28 @@ priv fn Kit.patience<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> u64 {
     if due <= w.now_ns { 1 } else { (due - w.now_ns) / 1000000 + 1 }
 }
 
+/// Whether something that moves by the clock can be seen: in the window, and in all it scrolls in.
+priv fn Kit.in_motion<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
+    if !k.shown { return false }
+    let ids = k.moves.with { mut m => m.clone() }
+    for i in 0..ids.len() {
+        let .Some(r) = w.rect_of(ids[i]) else { continue }
+        let seen = meets(r, ui.Rect { x: 0.0, y: 0.0, w: k.size.w, h: k.size.h })
+        let at = node_of(w, ids[i])
+        let areas = Vec.new<ui.Id>()
+        k.areas.with { mut m => for a in m.keys_view()[0..] { if m.get_view(a) is .Some(it) { if it.there { areas.push(a) } } } }
+        for n in 0..areas.len() {
+            let on = node_of(w, areas[n])
+            if on >= at || w.slab.v.decl.end[on].to_u64() <= at { continue }
+            if w.rect_of(areas[n]) is .Some(b) { if !meets(r, b) { seen = false } }
+        }
+        if seen { return true }
+    }
+    false
+}
+
+priv fn meets(a: ui.Rect, b: ui.Rect) -> bool { a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h }
+
 /// After input: moves the focus where the kit or the app wants it, and minds the tooltip.
 pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scene<buk.Msg<M>>) {
     let size = w.vp()
@@ -391,6 +421,13 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
         k.t = buk.Tokens.new(k.t.dark, k.t.still, size.w, size.h)
         k.again = true
         w.invalidate()
+    }
+    k.aim_now = w.now_ns
+    k.aim_held = !w.eph.press.is_none()
+    if w.eph.pointer_x != k.aim_x || w.eph.pointer_y != k.aim_y {
+        k.aim_x = w.eph.pointer_x
+        k.aim_y = w.eph.pointer_y
+        if !(w.eph.pointer is .Away) { k.aim_ns = w.now_ns }
     }
     let changed = k.mind_screen(w)
     k.tabbed = false
@@ -471,8 +508,8 @@ pub fn Kit.settle<M: std.Clone + std.Storable>(mut k: buk.Kit<M>, mut w: ui.Scen
     if k.mind_tip(w) { changed = true }
     if k.mind_areas(mut w, new_focus) { changed = true }
     if k.mind_text(w) { changed = true }
-    let moving = k.moves.with { mut m => std.mem.replace(mut m, false) }
-    if moving { changed = true }
+    if k.in_motion(w) { changed = true }
+    k.moves.with { mut m => m.clear() }
     k.same_text = false
     if changed {
         k.again = true
@@ -632,8 +669,8 @@ priv fn Kit.mind_tip<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) -> bool {
 
 priv fn within(r: ui.Rect, x: f32, y: f32) -> bool { x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }
 
-/// What is turned off gets no pointer from the engine, but its tooltip says why it is so. It must not lie under a dialog or
-/// be scrolled out of its area.
+/// What is turned off gets no pointer from the engine, but its tooltip says why it is so; nor does a name that is only cut.
+/// It must not lie under a dialog or be scrolled out of its area.
 priv fn Kit.tip_of_off<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, x: f32, y: f32) -> (ui.Id, str) {
     let best = ui.NO_KEY
     let said = ""
@@ -648,7 +685,9 @@ priv fn Kit.tip_of_off<M>(k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>, x: f32, y: f32
     for q in 0..w.slab.v.decl.marks.len() {
         let mark = w.slab.v.decl.marks[q]
         let i = mark.node.to_u64()
-        if (mark.flags & ui.DISABLED) == 0 || i < from || i >= end { continue }
+        if i < from || i >= end { continue }
+        let name = mark.input_handler && w.slab.v.decl.msg[i] is .None
+        if (mark.flags & ui.DISABLED) == 0 && !name { continue }
         let id = w.slab.v.decl.id[i]
         let why = k.notes.with { mut m => if m.get_view(id) is .Some(n) { n.tip.clone() } else { "" } }
         if why == "" { continue }
@@ -699,7 +738,13 @@ priv fn Kit.mind_window<M>(mut k: buk.Kit<M>, mut sh: ui.Window, mut w: ui.Scene
         if dark != k.t.dark { k.set_dark(mut sh, mut w, dark) }
     }
     if k.framed {
-        k.shown = frame_shown(sh)
+        let shown = frame_shown(sh)
+        if shown != k.shown {
+            // What rested while nobody saw it goes on.
+            k.shown = shown
+            k.again = true
+            w.invalidate()
+        }
         let max = frame_zoomed(sh)
         if max != k.maximised {
             k.maximised = max

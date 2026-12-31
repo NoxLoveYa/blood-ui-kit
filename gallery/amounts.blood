@@ -1,0 +1,166 @@
+/// How much of a whole is taken, the way to where you are, and what is at work: a disk and what is on it.
+namespace gallery
+
+const WAY: [str; 4] = ["Harbour (C:)", "People", "Sam", "Pictures"]
+priv const DISK: f32 = 1000.0
+/// What all on the disk takes, in GB.
+priv const TAKEN: f32 = 912.0
+
+/// A folder or a file of the sample, in GB. All of it is made up.
+struct Thing { name: str, folder: bool = true, size: f32 }
+
+/// What the folder at this place of the way has, the largest first. The first one is the next of the way.
+priv fn things(at: i64) -> [Thing; 6] {
+    match at {
+        0 => [
+            Thing { name: "People", size: 412.0 }, Thing { name: "Programs", size: 296.0 }, Thing { name: "Maps", size: 131.0 }
+            Thing { name: "System", size: 48.0 }, Thing { name: "swap.bin", folder: false, size: 16.0 }, Thing { name: "Old versions", size: 9.0 }
+        ]
+        1 => [
+            Thing { name: "Sam", size: 366.0 }, Thing { name: "Shared", size: 31.0 }, Thing { name: "Alex", size: 12.0 }
+            Thing { name: "Guest", size: 2.0 }, Thing { name: "notes.txt", folder: false, size: 0.6 }, Thing { name: "Empty folder", size: 0.0 }
+        ]
+        2 => [
+            Thing { name: "Pictures", size: 182.0 }, Thing { name: "Films", size: 121.0 }, Thing { name: "Everything from the old computer", size: 37.0 }
+            Thing { name: "Music", size: 14.0 }, Thing { name: "holiday.zip", folder: false, size: 9.0 }, Thing { name: "Letters", size: 0.4 }
+        ]
+        _ => [
+            Thing { name: "Morning field", size: 74.0 }, Thing { name: "Blue hour", size: 52.0 }, Thing { name: "Red hills", size: 33.0 }
+            Thing { name: "Long valley", size: 19.0 }, Thing { name: "harbour.tif", folder: false, size: 3.0 }, Thing { name: "clear-day.tif", folder: false, size: 1.0 }
+        ]
+    }
+}
+
+priv fn whole_of(at: i64) -> f32 {
+    let all = things(at)
+    let sum: f32 = 0.0
+    for i in 0u64..6 { sum += all[i].size }
+    sum
+}
+
+priv fn size_said(gb: f32) -> str { if gb >= 1.0 || gb == 0.0 { "${gb.round().to_i64()} GB" } else { "${(gb * 1000.0).round().to_i64()} MB" } }
+
+priv fn percent(share: f32) -> str { if share > 0.0 && share < 0.01 { "< 1%" } else { "${(share * 100.0).round().to_i64()}%" } }
+
+fn amounts_screen(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    buk.screen(k, mut v, "amounts", buk.Screen { escape: .Some(.Tell { what: "escape" }), save: .Some(.Tell { what: "save" }) }) { mut v =>
+        buk.head(k, mut v, buk.Head { page: true, title: "Amounts", sub: "How much of a whole is taken, and by what." }) { mut v =>
+            buk.button(k, mut v, "refresh", buk.Button { text: "Refresh", icon: .Refresh }, .Nothing)
+        }
+        buk.page_body(k, mut v, "body", buk.Page { gap: 36.0, keep: true }) { mut v =>
+            buk.columns(k, mut v, "columns", { _w, mut v => folder_part(s, k, mut v) }, { _w, mut v =>
+                v.col("in", ui.Box { gap: 36.0 }) { mut v =>
+                    section(k, mut v, "disks", "Disks") { mut v => disks_part(s, k, mut v) }
+                    section(k, mut v, "ways", "A way in less room") { mut v => ways_part(k, mut v) }
+                    section(k, mut v, "work", "At work") { mut v => work_part(k, mut v) }
+                }
+            })
+        }
+    }
+}
+
+/// The way, the whole disk and what is in the open folder.
+priv fn folder_part(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let at = s.choice("way", 2)
+    let here = whole_of(at)
+    section(k, mut v, "folder", "A disk and what is on it") { mut v =>
+        let parts = Vec.new<buk.Crumb>()
+        for i in 0..at.to_u64() + 1 { parts.push(buk.Crumb { text: WAY[i].clone(), icon: if i == 0 { .Drive } else { .None } }) }
+        k.start_here(v)
+        buk.crumbs(k, mut v, "way", buk.Crumbs { name: "Where you are" }, parts[0..], { i => .Choose { key: "way", i, say: "way$i" } })
+        buk.meter(k, mut v, "disk", buk.Meter {
+            name: "Harbour (C:)", legend: true, rest: "Free", rest_text: size_said(DISK - TAKEN)
+            parts: [
+                buk.Part { share: here / DISK, name: WAY[at.to_u64()].clone(), text: size_said(here) }
+                buk.Part { share: (TAKEN - here) / DISK, name: "Everything else", text: size_said(TAKEN - here), tone: .Soft }
+            ]
+        })
+        let all = things(at)
+        let sheet = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_SHEET })
+        v.col("sheet", ui.Box { h: .Fixed { pt: 6.0 * 44.0 + 16.0 }, pad: ui.Insets.all(8.0), style: sheet }) { mut v =>
+            buk.list(k, mut v, "things", buk.List { name: "What is in ${WAY[at.to_u64()]}", on: .Sheet, count: 6, row_height: 44.0, current: s.choice("thing", 0) }, { _ => false },
+                { i, pressed => if pressed && i == 0 && at < 3 { .Choose { key: "way", i: at + 1, say: "into${at + 1}" } } else { .Choose { key: "thing", i, say: "" } } },
+                { i => buk.ListRow { name: "${all[i.to_u64()].name}, ${size_said(all[i.to_u64()].size)}, ${percent(all[i.to_u64()].size / here)}" } }) { move look, mut v =>
+                thing_row(k, mut v, all[look.index.to_u64()], all[0].size, here)
+            }
+        }
+    }
+}
+
+priv fn thing_row(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, one: Thing, largest: f32, all: f32) {
+    buk.icon(mut v, "icon", if one.folder { .Folder } else { .File }, 18.0, k.t.soft)
+    buk.words_cut(mut v, "name", one.name, .Strong, buk.TEXT_BODY, k.t.ink)
+    v.col("bar", ui.Box { w: .Fixed { pt: 96.0 } }) { mut v =>
+        buk.meter(k, mut v, "bar", buk.Meter { thin: true, parts: [buk.Part { share: one.size / largest, tone: .Soft }] })
+    }
+    buk.words_right(mut v, "share", percent(one.size / all), .Text, buk.TEXT_LABEL, k.t.soft, 32.0)
+    buk.words_right(mut v, "size", size_said(one.size), .Strong, buk.TEXT_BODY, k.t.ink, 60.0)
+    if one.folder { buk.icon(mut v, "open", .ChevronRight, 16.0, k.t.soft) } else { v.spacer("open", .Fixed { pt: 16.0 }, .Fixed { pt: 1.0 }) }
+}
+
+/// A disk of the sample: how full it is, what its line says, and whether it is read now, almost full or not there.
+struct Disk { name: str, share: f32, note: str, busy: bool = false, tight: bool = false, gone: bool = false }
+
+priv fn disks() -> [Disk; 4] {
+    [
+        Disk { name: "Harbour (C:)", share: 0.912, note: "Almost full, 88 GB free of 1 TB", tight: true }
+        Disk { name: "Films (D:)", share: 0.46, note: "2.2 TB free of 4 TB" }
+        Disk { name: "Camera (E:)", share: 0.08, note: "Reading, 118 GB free of 128 GB", busy: true }
+        Disk { name: "Copies (F:)", share: 0.71, note: "Not connected, read yesterday", gone: true }
+    ]
+}
+
+priv fn disks_part(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let all = disks()
+    let sheet = v.style(ui.Style { bg: .Some(k.t.sheet), radius: buk.RADIUS_SHEET })
+    v.col("sheet", ui.Box { h: .Fixed { pt: 4.0 * 78.0 + 16.0 }, pad: ui.Insets.all(8.0), style: sheet }) { mut v =>
+        buk.list(k, mut v, "disks", buk.List { name: "Disks", on: .Sheet, count: 4, row_height: 78.0, current: s.choice("disk", 0) }, { _ => false }, { i, _ => .Choose { key: "disk", i, say: "disk$i" } },
+            { i => buk.ListRow { name: "${all[i.to_u64()].name}, ${percent(all[i.to_u64()].share)} used. ${all[i.to_u64()].note}" } }) { move look, mut v => disk_row(k, mut v, all[look.index.to_u64()]) }
+    }
+}
+
+priv fn disk_row(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>, d: Disk) {
+    let dim: f32 = if d.gone { k.t.dim(0.45) } else { 1.0 }
+    v.col("mark", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 50.0 }, align: .Center, pad: ui.Insets.xy(0.0, 1.0) }) { mut v =>
+        if d.busy { buk.spinner(k, mut v, "busy", buk.Spinner {}) } else { buk.icon(mut v, "icon", if d.gone { .DriveOff } else { .Drive }, 18.0, k.t.ink.scale_alpha(dim)) }
+    }
+    v.col("words", ui.Box { gap: 6.0 }) { mut v =>
+        v.row("top", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+            buk.words_cut(mut v, "name", d.name, .Strong, buk.TEXT_BODY, k.t.ink.scale_alpha(dim))
+            buk.words(mut v, "used", "${percent(d.share)} used", .Text, buk.TEXT_LABEL, k.t.soft.scale_alpha(dim))
+        }
+        // A bar that asks for a look is in ink; the words say why.
+        let faint = v.style(ui.Style { opacity: dim })
+        v.col("bar", ui.Box { style: faint }) { mut v =>
+            buk.meter(k, mut v, "bar", buk.Meter { thin: true, parts: [buk.Part { share: d.share, tone: if d.tight { .Ink } else { .Soft } }] })
+        }
+        v.row("note", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+            if d.tight { buk.icon(mut v, "icon", .Alert, 14.0, k.t.ink) }
+            buk.words_cut(mut v, "text", d.note, .Text, buk.TEXT_LABEL, if d.tight { k.t.ink } else { k.t.soft })
+        }
+    }
+}
+
+priv fn ways_part(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    let all = [buk.Crumb { text: "Harbour (C:)", icon: .Drive }, buk.Crumb { text: "People" }, buk.Crumb { text: "Sam" }, buk.Crumb { text: "Pictures" }, buk.Crumb { text: "Morning field" }]
+    let long = [buk.Crumb { text: "Sam" }, buk.Crumb { text: "Pictures" }, buk.Crumb { text: "Everything from the old computer, before it was sold" }]
+    v.col("in", ui.Box { gap: 4.0 }) { mut v =>
+        buk.crumbs(k, mut v, "folded", buk.Crumbs { name: "A way in less room" }, all, { i => .Say { what: "folded$i" } })
+        v.col("less", ui.Box { w: .Fixed { pt: 260.0 } }) { mut v => buk.crumbs(k, mut v, "cut", buk.Crumbs { name: "A long name" }, long, { i => .Say { what: "cut$i" } }) }
+    }
+}
+
+priv fn work_part(k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
+    v.row("line", line_of(buk.GAP)) { mut v =>
+        buk.spinner(k, mut v, "busy", buk.Spinner {})
+        buk.soft(k, mut v, "text", "Reading the folders")
+    }
+    buk.meter(k, mut v, "parts", buk.Meter {
+        name: "Films (D:)", thin: true, legend: true, rest: "Free", rest_text: "2.2 TB"
+        parts: [buk.Part { share: 0.31, name: "Films", text: "1.2 TB" }, buk.Part { share: 0.14, name: "Pictures", text: "560 GB", tone: .Soft }, buk.Part { share: 0.002, name: "Letters", text: "8 GB" }]
+    })
+    v.row("icons", line_of(16.0)) { mut v =>
+        let icons: [buk.Icon; 5] = [.Drive, .DriveOff, .Folder, .File, .Refresh]
+        for i in 0u64..5 { buk.icon(mut v, "i$i", icons[i], 18.0, k.t.ink) }
+    }
+}

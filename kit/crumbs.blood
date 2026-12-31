@@ -1,0 +1,158 @@
+/// The way to where you are, and back.
+namespace buk
+
+/// One part of a way: its name, and an icon before it.
+pub struct Crumb {
+    text: str = ""
+    icon: buk.Icon = .None
+}
+
+pub struct Crumbs {
+    name: str = ""
+    on: buk.Ground = .Page
+}
+
+/// The widest a part gets that leads back.
+const CRUMB_MOST: f32 = 220.0
+/// The place of the chevron after a part, and that of the button for those that found no room.
+const CRUMB_STEP: f32 = 16.0
+const CRUMB_MORE: f32 = 32.0
+/// Where you are keeps this much of its name before the first part goes too.
+const CRUMB_LEAST: f32 = 96.0
+
+/// The parts `from..to` stand in the menu of the "..." button. `wide`: of each part, of the last its whole name.
+struct CrumbsNow { from: u64, to: u64, wide: Vec<f32>, stops: Vec<ui.Id>, stop: ui.Id }
+
+/// Which parts find no room: those after the first, from the left. Where you are is cut when that is not enough, and the
+/// first part goes as well before nothing is left of it.
+fn folded(wide: [f32], room: f32) -> (u64, u64) {
+    let n = wide.len
+    if n < 2 { return (0, 0) }
+    let all = wide[n - 1]
+    for i in 0..n - 1 { all += wide[i] + CRUMB_STEP }
+    if all <= room { return (0, 0) }
+    all += CRUMB_MORE + CRUMB_STEP
+    for to in 2..n {
+        all -= wide[to - 1] + CRUMB_STEP
+        if all <= room { return (1, to) }
+    }
+    let back = if n == 2 { wide[0] + CRUMB_STEP } else { wide[0] + CRUMB_MORE + 2.0 * CRUMB_STEP }
+    if room - back >= std.num.min(CRUMB_LEAST, wide[n - 1]) { return if n == 2 { (0, 0) } else { (1, n - 1) } }
+    (0, n - 1)
+}
+
+/// The way to where you are, the first part first. Each part leads back to it, but the last, which is where you are. Parts in
+/// the middle that find no room stand in the menu of a "..." button. One Tab stop, with arrows. `picked` gives the message
+/// for a part.
+@inline
+pub fn crumbs<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Crumbs, parts: [buk.Crumb], picked: |i64| -> M) {
+    let sends = Vec.new<M>()
+    for i in 1..parts.len { sends.push(picked(i.to_i64() - 1)) }
+    crumbs_draw(k, mut v, key, c, parts, sends)
+}
+
+fn crumbs_draw<M: std.Clone + std.Storable>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, c: buk.Crumbs, parts: [buk.Crumb], sends: Vec<M>) {
+    let g = v.open_row(key, ui.Box { h: .Fixed { pt: 32.0 }, justify: .Center })
+    let room = k.size_of(v.scope_id(), ui.Size { w: k.page_width(), h: 32.0 }).w
+    // 10 points wider at both ends: the words begin at the edge, not the fill of the first button.
+    v.row("in", ui.Box { w: .Fixed { pt: room + 20.0 }, h: .Fill, align: .Center }) { mut v =>
+        let now = crumbs_now(k, mut v, parts, room + 10.0)
+        for i in 0..parts.len {
+            if i == now.from && now.to > now.from {
+                let rows = crumb_rows(mut v, parts, now)
+                menu_button(k, mut v, "more", crumb_more(k, v, c, now), move rows, { n => sends[now.from + n.to_u64()].clone() })
+                crumb_keys(k, mut v, "more", now)
+            }
+            if i >= now.from && i < now.to { continue }
+            if i + 1 < parts.len { crumb(k, mut v, c, parts[i], i, now, sends[i].clone()) } else { crumb_here(k, mut v, parts[i], now) }
+        }
+    }
+    v.end(move g)
+    v.describe_pane_title(c.name)
+}
+fn crumbs_now<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, parts: [buk.Crumb], room: f32) -> buk.CrumbsNow {
+    let row = v.scope_id()
+    let wide = Vec.new<f32>()
+    for i in 0..parts.len {
+        let last = i + 1 == parts.len
+        let w = 20.0 + std.f32.ceil(v.measure_text(parts[i].text, buk.font(if last { .Title } else { .Strong }, buk.TEXT_SMALL))) + if parts[i].icon is .None { 0.0 } else { 26.0 }
+        wide.push(if last { w } else { std.num.max(32.0, std.num.min(CRUMB_MOST, w)) })
+    }
+    let (from, to) = folded(wide, room)
+    let stops = Vec.new<ui.Id>()
+    for i in 0..parts.len {
+        if i == from && to > from { stops.push(row.child("more")) }
+        if (i < from || i >= to) && i + 1 < parts.len { stops.push(row.child("c$i")) }
+    }
+    // What had the focus last, else the nearest way back.
+    let stop = if stops.len() > 0 { stops[stops.len() - 1] } else { ui.NO_KEY }
+    if k.stops.get_view(row) is .Some(id) { for i in 0..stops.len() { if stops[i] == id { stop = stops[i] } } }
+    // The last part has what the others leave.
+    if parts.len > 0 {
+        let left = room - if to > from { CRUMB_MORE + CRUMB_STEP } else { 0.0 }
+        for i in 0..parts.len - 1 { if i < from || i >= to { left -= wide[i] + CRUMB_STEP } }
+        let last = parts.len - 1
+        wide[last] = std.num.max(0.0, std.num.min(wide[last], left))
+    }
+    buk.CrumbsNow { from, to, wide: move wide, stops: move stops, stop }
+}
+
+fn crumb<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, c: buk.Crumbs, p: buk.Crumb, i: u64, now: buk.CrumbsNow, move msg: M) {
+    let row = v.scope_id()
+    let key = "c$i"
+    let lead: f32 = if p.icon is .None { 20.0 } else { 46.0 }
+    let is_cut = std.f32.ceil(v.measure_text(p.text, buk.font(.Strong, buk.TEXT_SMALL))) > now.wide[i] - lead
+    button(k, mut v, key, buk.Button {
+        text: p.text.clone(), icon: p.icon, kind: .Quiet, small: true, on: c.on, most: CRUMB_MOST
+        tip: if is_cut { p.text.clone() } else { "" }, skip: row.child(key) != now.stop, row
+    }, move msg)
+    crumb_keys(k, mut v, key, now)
+}
+
+fn crumb_more<M>(k: buk.Kit<M>, v: ui.View<buk.Msg<M>>, c: buk.Crumbs, now: buk.CrumbsNow) -> buk.Button {
+    let row = v.scope_id()
+    buk.Button { icon: .Dots, tip: k.texts.path_more.clone(), kind: .Quiet, small: true, on: c.on, skip: row.child("more") != now.stop, row }
+}
+
+fn crumb_rows<M>(mut v: ui.View<buk.Msg<M>>, parts: [buk.Crumb], now: buk.CrumbsNow) -> buk.Menu {
+    let m = buk.Menu {}
+    for i in now.from..now.to {
+        let room = m.most - 32.0 - if parts[i].icon is .None { 0.0 } else { 29.0 }
+        let is_cut = v.measure_text(parts[i].text, buk.font(.Strong, buk.TEXT_BODY)) > room
+        m.rows.push(buk.Row { text: parts[i].text.clone(), icon: parts[i].icon, tip: if is_cut { parts[i].text.clone() } else { "" } })
+    }
+    m
+}
+
+/// The arrows from the button just declared, and the chevron after it.
+fn crumb_keys<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, now: buk.CrumbsNow) {
+    let id = v.scope_id().child(key)
+    let n = now.stops.len()
+    for i in 0..n {
+        if now.stops[i] != id { continue }
+        if i > 0 {
+            v.on_key(.Left, ui.Mods {}, .Kit(.Focus { id: now.stops[i - 1] }))
+            v.on_key(.Home, ui.Mods {}, .Kit(.Focus { id: now.stops[0] }))
+        }
+        if i + 1 < n {
+            v.on_key(.Right, ui.Mods {}, .Kit(.Focus { id: now.stops[i + 1] }))
+            v.on_key(.End, ui.Mods {}, .Kit(.Focus { id: now.stops[n - 1] }))
+        }
+    }
+    v.row("$key-step", ui.Box { w: .Fixed { pt: CRUMB_STEP }, h: .Fill, align: .Center, justify: .Center }) { mut v => icon(mut v, "icon", .ChevronRight, 14.0, k.t.soft) }
+}
+
+fn crumb_here<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, p: buk.Crumb, now: buk.CrumbsNow) {
+    let wide = now.wide[now.wide.len() - 1]
+    let lead: f32 = if p.icon is .None { 20.0 } else { 46.0 }
+    let is_cut = std.f32.ceil(v.measure_text(p.text, buk.font(.Title, buk.TEXT_SMALL))) > wide - lead
+    v.row("here", ui.Box { w: .Fixed { pt: wide }, h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        k.note(v.scope_id(), if is_cut { p.text } else { "" }, true)
+        icon(mut v, "icon", p.icon, 18.0, k.t.ink)
+        words_cut(mut v, "text", p.text, .Title, buk.TEXT_SMALL, k.t.ink)
+    }
+    // Only for its tooltip.
+    if is_cut { v.on_input { move _ => .Pass } }
+    v.describe_click_label(p.text)
+    v.describe(ui.SELECTED, "")
+}

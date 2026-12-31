@@ -1,0 +1,37 @@
+/// A small mark for something at work.
+namespace buk
+
+/// It stands where an icon would, beside the name of what is at work. How far that is, `progress` says.
+pub struct Spinner {
+    /// For assistive technology; "": what stands beside it says it.
+    name: str = ""
+    size: f32 = 16.0
+    /// None: `ink`.
+    tint: Option<ui.Color> = .None
+}
+
+/// Eight dots, and a light that goes round them once a second. With reduced motion it stands at the top.
+pub fn spinner<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, s: buk.Spinner) {
+    let tint = s.tint ?? k.t.ink
+    let turn: f32 = if k.t.still { 0.0 } else { (v.now_ns % 1000000000).to_f64().to_f32() / 1000000000.0 }
+    let dot = s.size * 0.16
+    let round = (s.size - dot) / 2.0
+    v.stack(key, ui.Box { w: .Fixed { pt: s.size }, h: .Fixed { pt: s.size } }) { mut v =>
+        if !k.t.still {
+            let id = v.scope_id()
+            k.moves.with { mut m => m.push(id) }
+        }
+        for i in 0u64..8 {
+            let at = i.to_f32() / 8.0
+            // How long ago the light was here. It comes as smoothly as it goes.
+            let ago = if turn >= at { turn - at } else { turn - at + 1.0 }
+            let lit = if ago > 0.875 { (ago - 0.875) * 8.0 } else { 1.0 - ago / 0.875 }
+            let (x, y) = (std.f32.sin(at * 6.2831853), 0.0 - std.f32.cos(at * 6.2831853))
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect { x: round * (1.0 + x), y: round * (1.0 + y), w: dot, h: dot }
+                fill: tint.scale_alpha(k.t.dim(0.2 + 0.8 * lit)), radius: dot / 2.0
+            })
+        }
+    }
+    if s.name == "" { v.decorative() } else { v.describe_click_label(s.name) }
+}

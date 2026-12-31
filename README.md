@@ -109,12 +109,12 @@ pub fn main() -> u8 {
 |---|---|
 | Window and screens | `run`, `Look`, `bar`, `notices`, `screen`, `head`, `head_menu`, `stage`, `side`, `side_group`, `dock`, `page_body`, `filter_row`, `columns` |
 | Text and icons | `h1`, `h2`, `h3`, `group_title`, `body`, `soft`, `label`, `words`, `paragraph`, `link`, `icon`, `Icon` |
-| Controls | `button`, `segments`, `chips`, `toggle_chips`, `switch`, `slider`, `slider_row`, `field`, `search`, `menu_button` |
+| Controls | `button`, `segments`, `chips`, `toggle_chips`, `switch`, `slider`, `slider_row`, `field`, `search`, `menu_button`, `crumbs` |
 | Text, secrets and keys | `text_box`, `read_text`, `secret`, `key_cap`, `key_field` |
 | Lists and choices | `list`, `pick_list`, `pick_button`, `choice_cards`, `colour_field` |
 | Settings | `setting_group`, `setting` |
 | Cards | `card`, `large_card`, `card_grid`, `picture_view`, `picture_ring`, `badge`, `menu_area`, `context_menu` |
-| State and messages | `progress`, `mark_row`, `mark_pill`, `band`, `empty`, `dialog`, `Kit.toast`, `Kit.error`, `Kit.show_lasting` |
+| State and messages | `progress`, `meter`, `spinner`, `mark_row`, `mark_pill`, `band`, `empty`, `dialog`, `Kit.toast`, `Kit.error`, `Kit.show_lasting` |
 | For controls of an app | `control`, `focus_ring`, `lit`, `scroll`, `tip_card` |
 | Values | `k.t` (`Tokens`), `Texts` |
 

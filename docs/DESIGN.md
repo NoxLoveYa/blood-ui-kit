@@ -51,7 +51,7 @@ uses them and has no colour or text size of its own beside them.
 - Disabled is 45 % opacity on single items. The reason is in the tooltip.
 
 **Motion.** Springs without overshoot, which land within 120 ms (`FAST`) for hover and press, 200 ms (`NORMAL`) when a page or
-dialog fades in, 280 ms (`SLOW`) when a dock rises 16 px or a progress bar grows. Nothing scales. With reduced motion all durations are 0 and nothing moves by itself.
+dialog fades in, 280 ms (`SLOW`) when a dock rises 16 px or a progress bar or a part of a meter grows. Nothing scales. With reduced motion all durations are 0 and nothing moves by itself.
 
 ## 3. Window
 
@@ -91,6 +91,7 @@ dialog fades in, 280 ms (`SLOW`) when a dock rises 16 px or a progress bar grows
 | `segments` | track `tone` r 12 pad 3; items 34 high (`low`: 28) | chosen = `ink` fill, 600. For 2 to 4 short choices |
 | `chips` | 32 high, r 8 | chosen = `ink` fill. One of a set, for filters. An item can have an icon (`mark`) |
 | `toggle_chips` | as `chips` | each is a switch of its own. Tab goes to the one that had the focus last |
+| `crumbs` | 32 high; parts at most 220 wide, chevron 14 between them | each part is a quiet small button that leads back; the last is where you are, `ink` and 600. See below |
 | `switch` | 38x22, knob 16 | on = `ink` fill and knob right |
 | `slider` | track 4, knob 16, hit area 28 | arrows step, Page steps 10 times as far; `both` has no fill: its middle is zero |
 | `slider_row` | 36 high | name left (80, or a width of the app), value right (44) |
@@ -111,6 +112,8 @@ dialog fades in, 280 ms (`SLOW`) when a dock rises 16 px or a progress bar grows
 | `setting_group` | title, then rows | groups stand 20 apart |
 | `side_group` | title 32 high, rows 36 | groups stand 30 apart (low 14). With `on` a switch stands beside the title; its rows are disabled while that is off |
 | `progress` | bar 8 high, r 4 | see below |
+| `meter` | bar 16 high, r 8; `thin` 4 high, r 2; 2 between parts; legend 12 below, lines 20, swatch 10 r 3 | parts are `ink` or `Soft`, the rest is the track. See below |
+| `spinner` | 16, eight dots | something at work, in the place of an icon. See below |
 | `dialog` | 400 or 500 wide, pad 24, r 18, on `veil` | h2, text, content; Cancel, then main at the right, a third quiet one at the left. See below |
 | `message` | 42 high, r 14, `ink` fill | 10 above the dock, 24 from the bottom on pages; above other controls an app has there (`k.toast_bottom`), beside a `side` (`k.toast_right`). Clicks pass through except on its button |
 | `band` | 48 high, r 12, `tone` | icon, sentence, one action. Offline, loading, a file that could not be read |
@@ -155,6 +158,22 @@ editor closes by itself when its owner is gone or disabled.
 minutes left"). With `unknown` a part of the bar wanders along it; with reduced motion it stands in the middle. What stops the
 work is a button beside the bar, not a cross in it. Outside the window the part rests, and nothing redraws. Use it for work of more than a second. Do not show a number that jumps
 back.
+
+**Amounts.** `meter` says how much of a whole is taken: a disk, a quota. It is there for good and may go up and down, where `progress`
+is about work that ends. The thick bar is for the one thing a screen is about, with a legend under it that has the name and the amount
+of each part and of the rest. The thin one stands in a row or on a card, where words beside it say the same. Parts are `ink`, or `Soft`: a
+colour between `soft` and the track, 3:1 to both its neighbours. Many bars in a list are `Soft`, so that the names are read first. There is no
+colour for trouble: a bar that is almost full is `ink` among soft ones, and its line says so with an icon. A part that is there is
+at least 6 wide (thin: 4), and parts of more than the whole fill the bar and no more. The track lies over its ground, so it also shows on
+the current row. A part moves when its share changes, not when the bar appears. Without a name a meter is silent: the row says it.
+
+**The way to where you are** (`crumbs`) is for things inside each other, such as folders; places beside each other are in the bar. It
+stands under a head or in it, and its words, not the fill of its first button, begin at the edge. Where the room ends, the parts after the
+first go into the menu of a "..." button, from the left. After that the name of where you are is cut, and before less than 96 of it is left the first part goes
+into the menu too. The last part is no button.
+
+**At work.** `spinner` stands beside the name of what is at work, where an icon would, when there is no room for a bar. A light goes round once
+a second; with reduced motion it stands at the top. Words say what is done. How far it is, or work the user waits for, is a `progress`.
 
 **Settings beside a stage** are for what changes the thing on the stage while you look at it. What applies to the whole app is
 on a settings page. The column scrolls when it is higher than the stage.
@@ -211,15 +230,15 @@ a button too, "Try again"; a newer error replaces it, button and all.
 
 | Keys | Where | Does |
 |---|---|---|
-| Tab | everywhere | bar, notices, screen, message: the order of the picture. A row of cards, chips or segments is one stop |
-| Arrows | cards, chips, segments, menus | move, past what is disabled |
+| Tab | everywhere | bar, notices, screen, message: the order of the picture. A row of cards, chips, segments or crumbs is one stop |
+| Arrows | cards, chips, segments, crumbs, menus | move, past what is disabled |
 | Arrows, Page Up/Down | slider | a small step, a large one |
 | Arrows, Page Up/Down, Home, End | long list | another row becomes the current one; headings are passed |
 | Arrows, Home, End | colours | another swatch, or the plus; Up and Down go between the rows |
 | Ctrl+Left, Ctrl+Right; Delete | colours | move the colour; remove it |
 | Arrows, Page Up/Down, Home, End | shades of a colour | 1 %, with Shift 10 %; brightness by 10 %; pale, full |
 | Down, Up | search of a pick list, its first row | into the list, back to the search |
-| Home, End | cards, menus, slider | the first, the last; the ends of the line |
+| Home, End | cards, crumbs, menus, slider | the first, the last; the ends of the line |
 | Enter, Space | card, button, row of a menu | use it |
 | Enter | dialog, also in its field | the main button |
 | Enter | text box | a new line |
@@ -239,13 +258,15 @@ a button too, "Try again"; a newer error replaces it, button and all.
   Choice cards are radio buttons.
 - The swatches of a colour field and its plus are one Tab stop: a group of buttons. The swatches have names ("Colour 2 of
   3"), the code follows. The shades and the hue are sliders.
+- The parts of a way are buttons in a group with a name, and Tab goes to the one that had the focus last, else to the nearest way back.
+  Where you are is text, and selected. A meter has its parts, or the words of the app, as its value.
 - Text has a contrast of at least 4.5:1 on every surface. Targets are at least 28 high; a `link`, which stands in a line of text, is 24.
 
 ## 7. Redraw
 
 Nothing redraws while nothing moves. No opacity on groups, no shadow over a moving picture. A page
-fades under a sheet of its own colour, and a dock only rises. A bar of an unknown amount redraws all the time: show it
-only while the work runs.
+fades under a sheet of its own colour, and a dock only rises. A bar of an unknown amount and a spinner redraw all the time: show them
+only while the work runs. Out of view, or in a window nobody sees, they rest.
 
 ## 8. What differs from native-ui-kit
 
@@ -258,5 +279,6 @@ smoothing of letters, which another engine draws.
 - A small window without places shows none in the bar; the original leaves that to the app.
 - An app's own mark is a glyph (`Icon.Own`), not a picture that takes a tint.
 - 6 px that a field in a dialog had below it without need are gone.
-- Known limit: groups with a name, sliders and progress bars have a name and a value for a screen reader, but not the exact role.
+- `crumbs`, `meter`, `spinner` and the icons of disks, folders and files are not in the original.
+- Known limit: groups with a name, sliders, progress bars and meters have a name and a value for a screen reader, but not the exact role.
   The engine has no such roles for controls drawn by a kit.

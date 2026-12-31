@@ -1,0 +1,177 @@
+/// How much of a whole is taken: a bar of its parts, with their names under it.
+namespace buk
+
+/// How much a part stands out. `Soft` is for what is there too, and for bars that are many: 3:1 to `Ink` and to the track.
+@derive(Copy, Eq)
+pub enum Tone { Ink, Soft }
+
+pub struct Part {
+    /// Of the whole, 0 to 1.
+    share: f32 = 0.0
+    name: str = ""
+    /// How much it is, in words: "182 GB".
+    text: str = ""
+    tone: buk.Tone = .Ink
+}
+
+/// A bar of 16 points for the thing a screen is about, `thin` one of 4 for a row or a card. What the parts leave is the
+/// rest.
+pub struct Meter {
+    /// For assistive technology, with `said` as its value. Without both the bar is silent: the row it stands in says it.
+    name: str = ""
+    /// "": the names and words of the parts.
+    said: str = ""
+    parts: Vec<buk.Part> = []
+    /// What the rest is, and how much, for the legend: "Free", "88 GB".
+    rest: str = ""
+    rest_text: str = ""
+    thin: bool = false
+    /// The names and words of the parts and of the rest under the bar.
+    legend: bool = false
+}
+
+/// Where a part stands in its bar.
+@derive(Copy)
+struct Span { x: f32 = 0.0, w: f32 = 0.0 }
+
+/// A share that can be drawn: no number is nothing.
+fn share_of(x: f32) -> f32 { if x > 0.0 { std.num.min(1.0, x) } else { 0.0 } }
+
+/// Where the parts stand in `room` points. Each ends where the sum of the shares has it, with `gap` between two. One that is
+/// there is `least` wide or more, and the others make room for it; parts of more than the whole are shares of all of them.
+fn spans(shares: [f32], room: f32, least: f32, gap: f32) -> Vec<buk.Span> {
+    let out = Vec.new<buk.Span>()
+    let sum: f32 = 0.0
+    let left: f32 = 0.0
+    for x in shares {
+        sum += share_of(x)
+        if share_of(x) > 0.0 { left += 1.0 }
+    }
+    let whole = std.num.max(1.0, sum)
+    // In a bar too short for all of them they share what there is.
+    let gap = std.num.min(gap, room / (2.0 * std.num.max(1.0, left)))
+    let least = std.num.max(0.0, std.num.min(least, room / std.num.max(1.0, left) - gap))
+    let (x, done): (f32, f32) = (0.0, 0.0)
+    for one in shares {
+        let share = share_of(one)
+        if share == 0.0 {
+            out.push(buk.Span { x, w: 0.0 })
+            continue
+        }
+        left -= 1.0
+        done += share
+        let end = std.num.min(room - left * (least + gap), std.num.max(x + least, done / whole * room))
+        out.push(buk.Span { x, w: std.num.max(0.0, end - x) })
+        x = end + gap
+    }
+    out
+}
+
+priv fn Tone.fill(tone: buk.Tone, t: buk.Tokens) -> ui.Color {
+    match tone { .Ink => t.ink, .Soft => t.tone_2.mix_srgb(t.soft, if t.dark { 0.6 } else { 0.8 }) }
+}
+
+/// `tone_2` on the page. It lies over its ground, so that it also shows on a row that has that colour itself.
+priv fn track(t: buk.Tokens) -> ui.Color { t.soft.with_alpha((t.tone_2.g - t.page.g) / (t.soft.g - t.page.g)) }
+
+/// A bar that is there for good, unlike `progress`. It moves when a share changes, not when it appears.
+pub fn meter<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, key: str, m: buk.Meter) {
+    let shares = Vec.new<f32>()
+    for i in 0..m.parts.len() { shares.push(v.spring("$key-p$i", share_of(m.parts[i].share), buk.SLOW)) }
+    let g = v.open_col(key, ui.Box { gap: 12.0 })
+    meter_bar(k, mut v, m, shares)
+    if m.legend { legend(k, mut v, m) }
+    v.end(move g)
+    if m.name == "" && m.said == "" {
+        v.decorative()
+        return
+    }
+    v.describe_click_label(m.name)
+    v.describe(0, if m.said != "" { m.said.clone() } else { all_said(k, m) })
+}
+
+priv fn meter_bar<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Meter, shares: Vec<f32>) {
+    let high: f32 = if m.thin { 4.0 } else { 16.0 }
+    let s = v.style(ui.Style { bg: .Some(track(k.t)), radius: high / 2.0, clip_children: !m.thin })
+    v.stack("bar", ui.Box { h: .Fixed { pt: high }, style: s }) { mut v =>
+        if m.thin && m.parts.len() == 1 {
+            // One part needs no measure: a list may have a hundred of these.
+            if shares[0] > 0.0 {
+                let fill = v.style(ui.Style { bg: .Some(m.parts[0].tone.fill(k.t)), radius: 2.0 })
+                shares_of(mut v, shares[0], fill)
+            }
+        } else {
+            let room = k.size_of(v.scope_id(), ui.Size { w: 0.0, h: high }).w
+            let all = spans(shares, room, if m.thin { 4.0 } else { 6.0 }, 2.0)
+            for i in 0..all.len() {
+                // Whole pixels, or the gaps would blur.
+                let from = std.f32.round(all[i].x * k.scale) / k.scale
+                let to = std.f32.round((all[i].x + all[i].w) * k.scale) / k.scale
+                if to > from {
+                    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: from, y: 0.0, w: to - from, h: high }, fill: m.parts[i].tone.fill(k.t), radius: 2.0 })
+                }
+            }
+        }
+    }
+}
+
+priv fn shares_of<M>(mut v: ui.View<buk.Msg<M>>, share: f32, fill: ui.StyleId) {
+    shares(mut v, "part", share, 0.0, ui.Insets.zero()) { mut v => v.rect("fill", ui.Box { h: .Fill, min_w: 4.0, style: fill }) }
+}
+
+priv fn all_said<M>(k: buk.Kit<M>, m: buk.Meter) -> str {
+    let all = Vec.new<str>()
+    for i in 0..m.parts.len() { if m.parts[i].name != "" { all.push(named(m.parts[i].name, m.parts[i].text)) } }
+    if m.rest != "" { all.push(named(m.rest, m.rest_text)) }
+    std.text.join(all, k.texts.list_separator)
+}
+
+priv fn named(name: str, text: str) -> str { if text == "" { name.clone() } else { "$name $text" } }
+
+/// What a legend says of one part.
+priv struct Named { name: str, text: str, fill: ui.Color, wide: f32 }
+
+priv fn legend_of<M>(mut v: ui.View<buk.Msg<M>>, name: str, text: str, fill: ui.Color) -> Named {
+    let words = std.f32.ceil(v.measure_text(name, buk.font(.Strong, buk.TEXT_LABEL)))
+    let amount = if text == "" { 0.0 } else { 6.0 + std.f32.ceil(v.measure_text(text, buk.font(.Text, buk.TEXT_LABEL))) }
+    Named { name: name.clone(), text: text.clone(), fill, wide: 17.0 + words + amount }
+}
+
+/// On as many lines as it needs: a name never stands without its colour.
+priv fn legend<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, m: buk.Meter) {
+    let all = Vec.new<Named>()
+    for i in 0..m.parts.len() { if m.parts[i].name != "" { all.push(legend_of(mut v, m.parts[i].name, m.parts[i].text, m.parts[i].tone.fill(k.t))) } }
+    if m.rest != "" { all.push(legend_of(mut v, m.rest, m.rest_text, track(k.t))) }
+    // The bar has all the room there is.
+    let room = k.size_of(v.scope_id().child("bar"), ui.Size { w: k.page_width(), h: 0.0 }).w
+    let g = v.open_col("legend", ui.Box { gap: 4.0 })
+    let i = 0u64
+    while i < all.len() {
+        let (end, x): (u64, f32) = (i, 0.0)
+        while end < all.len() && (end == i || x + all[end].wide <= room) {
+            x += all[end].wide + 20.0
+            end += 1
+        }
+        let line = v.open_row_at("line", i, ui.Box { h: .Fixed { pt: 20.0 }, gap: 20.0, align: .Center })
+        for n in i..end { legend_part(k, mut v, n, all[n], room) }
+        v.end(move line)
+        i = end
+    }
+    v.end(move g)
+}
+
+priv fn legend_part<M>(k: buk.Kit<M>, mut v: ui.View<buk.Msg<M>>, n: u64, p: Named, room: f32) {
+    let swatch = v.style(ui.Style { bg: .Some(p.fill), radius: 3.0 })
+    v.row_at("part", n, ui.Box { w: .Fixed { pt: std.num.min(p.wide, room) }, h: .Fill, align: .Center }) { mut v =>
+        k.note(v.scope_id(), if p.wide > room { p.name } else { "" }, true)
+        v.rect("swatch", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: swatch })
+        v.spacer("space", .Fixed { pt: 7.0 }, .Fixed { pt: 1.0 })
+        words_cut(mut v, "name", p.name, .Strong, buk.TEXT_LABEL, k.t.ink)
+        if p.text != "" {
+            v.spacer("between", .Fixed { pt: 6.0 }, .Fixed { pt: 1.0 })
+            words(mut v, "text", p.text, .Text, buk.TEXT_LABEL, k.t.soft)
+        }
+    }
+    // Only for the tooltip.
+    if p.wide > room { v.on_input { move _ => .Pass } }
+}

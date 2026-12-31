@@ -88,7 +88,7 @@ fn State.choice(s: State, key: str, first: i64) -> i64 { s.chosen.get_cloned(key
 fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
     let app = v.open_col("app", ui.Box { h: .Fill })
     // The small window has no room for the places.
-    let places: [str] = if k.t.small { [] } else { ["Widgets", "Stage", "Page", "Settings", "Text", "Lists"] }
+    let places: [str] = if k.t.small { [] } else { ["Widgets", "Stage", "Page", "Settings", "Text", "Lists", "Amounts"] }
     buk.bar(k, mut v, buk.Bar { name: "Gallery", current: s.place }, places, { i => .Place { i } }) { mut v =>
         buk.button(k, mut v, "theme", buk.Button { text: if k.t.dark { "Light" } else { "Dark" }, kind: .Quiet }, .Theme { i: if k.t.dark { 1 } else { 2 } })
     }
@@ -99,7 +99,8 @@ fn draw(s: State, k: buk.Kit<Do>, mut v: ui.View<buk.Msg<Do>>) {
         2 => page_sample(s, k, mut v)
         3 => settings_sample(s, k, mut v)
         4 => texts_screen(s, k, mut v)
-        _ => lists_screen(s, k, mut v)
+        5 => lists_screen(s, k, mut v)
+        _ => amounts_screen(s, k, mut v)
     }
     v.end(move app)
     if s.asks {

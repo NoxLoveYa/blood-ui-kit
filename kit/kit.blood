@@ -99,8 +99,8 @@ pub linear struct Kit<M> {
     /// The card of each group that had the focus last, and the one the focus shall go to.
     places: Map<ui.Id, i64>
     called: Option<(ui.Id, i64, u8)> = .None
-    /// Something on show moves by the clock: a frame follows a frame.
-    moves: std.sync.Mutex<bool>
+    /// What moves by the clock, as `draw` said: a frame follows a frame while one of them can be seen.
+    moves: std.sync.Mutex<Vec<ui.Id>>
     /// The window: is it maximised, of one size, and does the kit draw its frame.
     pub maximised: bool = false
     pub fixed: bool = false
@@ -113,6 +113,19 @@ pub linear struct Kit<M> {
     /// second. An app sets it back to 0 when the thing is not in view, or `shown` is false.
     pub turn_every: u64 = 0
     closing: bool = false
+    /// The window came to the front: `came_to_front` tells the app.
+    fronted: bool = false
+    /// Where the pointer is and since when, as the last turn had it, when that was, and whether a button is held on something.
+    aim_x: f32 = 0.0
+    aim_y: f32 = 0.0
+    aim_ns: u64 = 0
+    aim_now: u64 = 0
+    aim_held: bool = false
+    /// How many times the button went down in the same place, one soon after the other, and where and when the last time.
+    presses: u32 = 0
+    press_x: f32 = 0.0
+    press_y: f32 = 0.0
+    press_ns: u64 = 0
     /// The theme is that of the system.
     follows: bool = false
     looked: u64 = 0
@@ -217,7 +230,7 @@ pub fn Kit.new<M: std.Portable>(dark: bool, still: bool, width: f32, height: f32
         notes: std.sync.Mutex.new(Map.new<ui.Id, buk.Note>())
         stops: Map.new<ui.Id, ui.Id>()
         places: Map.new<ui.Id, i64>()
-        moves: std.sync.Mutex.new(false)
+        moves: std.sync.Mutex.new(Vec.new<ui.Id>())
         held: std.sync.Mutex.new(Option<buk.Held<M>>.None)
         first: std.sync.Mutex.new(ui.NO_KEY)
         row_now: std.sync.Mutex.new(-1i64)
@@ -314,6 +327,31 @@ pub fn Kit.close_asked<M>(mut k: buk.Kit<M>) -> bool {
     let asked = k.closing
     k.closing = false
     asked
+}
+
+/// Whether the window came to the front since the last time. Look in `turn`, to read again what may have changed meanwhile.
+pub fn Kit.came_to_front<M>(mut k: buk.Kit<M>) -> bool {
+    let came = k.fronted
+    k.fronted = false
+    came
+}
+
+/// Whether the user may be about to click: the pointer moved within `ms` milliseconds, or holds a button down on something. A
+/// list that sorts itself anew keeps its order until this is over, so that no other row comes under the pointer.
+pub fn Kit.aiming<M>(k: buk.Kit<M>, ms: u64 = 1000) -> bool { k.aim_held || (k.aim_ns > 0 && k.aim_now < k.aim_ns + ms * 1000000) }
+
+/// For `update`: whether the click that sent this message is the second one of a double click. Where a click opens something
+/// with rows of its own, that second one would use what came under the pointer meanwhile. Never so for a key.
+pub fn Kit.second_click<M>(k: buk.Kit<M>) -> bool { k.presses > 1 }
+
+/// The button went down at the pointer. 500 ms is what Windows takes for a double click by itself.
+fn Kit.count_press<M>(mut k: buk.Kit<M>, w: ui.Scene<buk.Msg<M>>) {
+    let (dx, dy) = (w.eph.pointer_x - k.press_x, w.eph.pointer_y - k.press_y)
+    let same = k.presses > 0 && dx * dx + dy * dy <= 16.0 && w.now_ns < k.press_ns + 500000000
+    k.presses = if same { k.presses + 1 } else { 1 }
+    k.press_x = w.eph.pointer_x
+    k.press_y = w.eph.pointer_y
+    k.press_ns = w.now_ns
 }
 
 /// Makes the window dark or light, whatever the system says, from the next frame.

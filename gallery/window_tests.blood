@@ -4,7 +4,7 @@ namespace gallery
 test "Esc and Ctrl+S work on every screen" {
     provide { std.sys.Host, buk.Host, ui.WindowHost } {
         let x = open_studio(1100.0, 700.0, true, false, .App)?
-        for i in 0i64..6 {
+        for i in 0i64..7 {
             place(mut x, i)
             x.key(.Escape)
             x.ctrl(.Char { ch: 0x73 })
@@ -37,9 +37,9 @@ test "tab goes from the bar to the screen to the message" {
         // Its button took the focus with it, so the screen has it again: the same keys lead back.
         x.key(.Tab)
         x.key(.Tab)
-        // Now on the first of the six places: the others and the button of the app, then the title of the screen, which opens
+        // Now on the first of the seven places: the others and the button of the app, then the title of the screen, which opens
         // its menu.
-        for _ in 0..7 {
+        for _ in 0..8 {
             x.key(.Tab)
         }
         x.key(.Enter)
@@ -79,6 +79,49 @@ test "the bar goes to places and has the buttons of the window" {
             let asked = std.mem.replace(mut x.k.pane, .None)
             assert asked is .Some(_)
         }
+        x.close()
+    }
+}
+
+test "an app hears that its window came to the front, once, and whether the pointer aims" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        assert !x.k.came_to_front()
+        x.k.fronted = true
+        assert x.k.came_to_front() && !x.k.came_to_front()
+        assert !x.k.aiming()
+        x.point(300.0, 26.0)
+        assert x.k.aiming() && !x.k.aiming(10)
+        x.rest(1200)
+        assert !x.k.aiming()
+        // Held on something, for as long as it is.
+        x.press((300.0, 26.0))
+        x.rest(1200)
+        assert x.k.aiming()
+        x.release((300.0, 26.0))
+        x.rest(1200)
+        assert !x.k.aiming()
+        x.close()
+    }
+}
+
+test "the second click of a double click is known as that" {
+    provide { std.sys.Host, buk.Host, ui.WindowHost } {
+        let x = open_studio(1100.0, 700.0, true, false, .App)?
+        assert !x.k.second_click()
+        x.click(300.0, 26.0)
+        assert !x.k.second_click()
+        x.click(302.0, 27.0)
+        assert x.k.second_click()
+        // Elsewhere, later, or by a key it is not.
+        x.click(360.0, 26.0)
+        assert !x.k.second_click()
+        x.rest(600)
+        x.click(360.0, 26.0)
+        assert !x.k.second_click()
+        x.click(360.0, 26.0)
+        x.key(.Enter)
+        assert !x.k.second_click()
         x.close()
     }
 }

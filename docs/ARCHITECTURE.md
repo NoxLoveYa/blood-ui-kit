@@ -41,6 +41,8 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 - **A window at rest sleeps.** Under Wayland the compositor answers each picture, which ends the wait with no event. On
   Linux the kit sleeps on after a turn that nothing called for and in which it changed nothing (`Kit.again`), so a part
   of the kit that needs the next turn sets that, or gets an event.
+- **What moves by the clock** in the kit gives its id to `Kit.moves` each time it is drawn. A frame then follows a frame while one of these
+  can be seen.
 - **Things that must be closed** (a tray, an instance guard, a thread) are made before `buk.run` and used by its closures. The state
   itself holds only plain values.
 - **Shortcuts.** The Ctrl key of Windows is `mods.cmd`; `mods.ctrl` is the Windows key. That is how `ui` names them.
@@ -57,6 +59,9 @@ children, as text, or as an image. A widget only one app uses stays in that app 
 | `t` | The tokens for the theme and size of the window; `t.still` is reduced motion. |
 | `shown` | False while the window is minimised or hidden. |
 | `asks_close`, `close_asked()` | With the first set, closing the window only makes the second true once. The app hides the window or ends with `Cmds.quit`. The end of the Windows session always ends it. |
+| `came_to_front()` | True once after the window came to the front, to read again what may have changed meanwhile. |
+| `aiming(ms)` | Whether the pointer moved within that time or holds a button: a list that sorts itself anew waits for it. |
+| `second_click()` | In `update`: the message came of the second click of a double click. A list whose rows open another list passes over it. |
 | `toast`, `toast_with`, `toast_undo`, `drop_undo` | A short message, with a button, with "Undo". |
 | `error`, `error_with`, `dismiss_error` | What went wrong, for a while. |
 | `show_lasting`, `end_lasting` | An error that stays until it is closed or ended. |
